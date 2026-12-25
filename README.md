@@ -15,7 +15,7 @@
 
 | 格式 | 扩展名 | 阅读方式 |
 | --- | --- | --- |
-| PDF | `.pdf` | 按需绘制可见页和相邻页，内置 CMap 和标准字体，支持双指缩放 |
+| PDF | `.pdf` | 按需绘制可见页和相邻页，内置 CMap 和符号字体，支持双指缩放 |
 | Word | `.doc`、`.docx` | 旧版 Word 97–2003 正文、表格与图片，DOCX 页面适配和公式预览 |
 | Excel | `.xlsx`、`.xls` | 可见工作表切换、分页、冻结行列编号，显示已有单元格值 |
 | PowerPoint | `.ppt`、`.pptx` | 支持 PowerPoint 97–2003，逐张纵向滚动 |
@@ -157,7 +157,18 @@ PDF.js、SheetJS、旧版 DOC 和 Markdown 解析，以及 Office 密码模块�
 
 WebView 禁用文件和内容访问，拦截页面导航，Android 额外禁止网络加载。页面的 CSP 禁止外部脚本、外部图片、子框架、表单和网络连接。Markdown 关闭原始 HTML，外链图片只显示替代文字。宿主仍需校验文件来源和访问权限，文件大小上限无法限制压缩包解压后的大小。
 
-[前端源码](frontend/src) 按格式用 esbuild 打包、压缩，再用 gzip 存放。只引入 PDF.js 渲染接口，不带完整工具栏、语言包、编辑器和脚本沙箱。PPTX 直接使用 npm 发行包，省去框架运行时。八份脚本合计约 1.41 MiB，含 PDF 资源、HTML 和第三方声明的资产总计约 3.83 MiB。以上为文件大小，实际安装包增量取决于宿主和平台。
+[前端源码](frontend/src) 按格式用 esbuild 打包、压缩，再用 gzip 存放。PPTX 直接使用 npm 发行包，省去框架运行时。八份脚本合计约 1.41 MiB，含 PDF 资源、HTML 和第三方声明的资产总计约 **2.27 MiB**。实际安装包增量取决于宿主和平台。
+
+其中 PDF 相关文件合计约 **1.14 MiB**，包括以下内容。
+
+| 文件 | 体积 | 用途 |
+| --- | ---: | --- |
+| PDF.js 与 Worker | 512 KiB | 解析及绘制，不含完整工具栏、语言包和脚本沙箱 |
+| CMap | 490 KiB | 保留 PDF.js 发行包中全部 168 份字符映射，按组压缩，在后台按需解压 |
+| Symbol 和 ZapfDingbats | 45 KiB | 保留两份符号字体。未嵌入的普通标准字体由系统替代，字形可能因设备而异 |
+| OpenJPEG 和 JBIG2 | 121 KiB | 支持使用 JPEG 2000 或 JBIG2 编码的图片和扫描件 |
+
+字符映射和解码器的[打包脚本](frontend/build.mjs)与 [Dart 读取逻辑](lib/src/pdf_assets.dart) 配套使用。升级 PDF.js 后，执行 `npm run build` 和 `npm test`，并在项目根目录运行 `flutter test` 比对解压后的字符映射与上游文件。
 
 ## 开发与测试
 

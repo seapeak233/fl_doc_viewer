@@ -1,4 +1,4 @@
-import { getDocument, PasswordResponses, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { getDocument, PasswordResponses, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.min.mjs'
 import { pageList } from './pages.js'
 import { startWorker } from './worker.js'
 import { content, install, requestPassword, showText } from './viewer.js'
@@ -15,7 +15,8 @@ install(async bytes => {
   GlobalWorkerOptions.workerPort = await startWorker()
   const task = getDocument({
     data: bytes, BinaryDataFactory: LocalAssets, useWorkerFetch: false,
-    isEvalSupported: false, enableXfa: false, cMapPacked: true
+    // 普通标准字体使用系统替代，离线包只需提供 Symbol 和 ZapfDingbats。
+    useSystemFonts: true, isEvalSupported: false, enableXfa: false, cMapPacked: true
   })
   task.onPassword = (update, reason) => {
     requestPassword(reason === PasswordResponses.INCORRECT_PASSWORD).then(update, update)

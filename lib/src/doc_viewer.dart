@@ -9,6 +9,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'document.dart';
 import 'password_prompt.dart';
+import 'pdf_assets.dart';
 import 'reader.dart';
 
 part 'controller.dart';
@@ -232,6 +233,7 @@ class _SessionState extends State<_Session> {
       },
     );
     if (widget.format != DocType.pdf) return;
+    final pdfAssets = PdfAssets('${_assets}pdf/');
     controller.addJavaScriptHandler(
       handlerName: 'flDocPdfAsset',
       callback: (JavaScriptHandlerFunctionData request) async {
@@ -239,17 +241,9 @@ class _SessionState extends State<_Session> {
           return null;
         }
         final name = request.args.first;
-        if (name is! String ||
-            !RegExp(r'^[a-zA-Z0-9_-]+\.(bcmap|ttf|pfb|wasm)$').hasMatch(name)) {
-          return null;
-        }
+        if (name is! String) return null;
         try {
-          final data = await rootBundle.load('${_assets}pdf/$name');
-          final bytes = Uint8List.sublistView(data);
-          if (bytes.length > 64 * 1024) {
-            return await compute(base64Encode, bytes);
-          }
-          return base64Encode(bytes);
+          return await pdfAssets.fetch(name);
         } on FlutterError {
           return null;
         }

@@ -1,12 +1,41 @@
 import { strict as assert } from 'node:assert'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { chromium } from 'playwright-core'
 import JSZip from 'jszip'
 import * as XLSX from 'xlsx'
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_EXECUTABLE })
 const asset = name => readFileSync('../assets/' + name)
+// 模拟 Flutter 的按文件名读取，同时逐字节验证离线包可还原上游资源。
+const pdfFiles = new Map()
+for (const name of readdirSync('../assets/pdf')) {
+  const data = asset('pdf/' + name)
+  if (!name.endsWith('.bcmap.gz')) {
+    pdfFiles.set(name.replace(/\.gz$/, ''), name.endsWith('.gz') ? gunzipSync(data) : data)
+    continue
+  }
+  const bytes = gunzipSync(data)
+  const end = bytes.indexOf(10)
+  const { block, sizes } = JSON.parse(bytes.subarray(0, end))
+  let cursor = end + 1
+  for (const [file, size] of Object.entries(sizes)) pdfFiles.set(file, Buffer.alloc(size))
+  for (let offset = 0; offset < Math.max(...Object.values(sizes)); offset += block) {
+    for (const file of Object.keys(sizes)) {
+      const target = pdfFiles.get(file)
+      if (offset < target.length) cursor += bytes.copy(target, offset, cursor, cursor + block)
+    }
+  }
+  assert.equal(cursor, bytes.length)
+}
+const pdfRoot = 'node_modules/pdfjs-dist/'
+for (const name of readdirSync(pdfRoot + 'cmaps').filter(file => file.endsWith('.bcmap'))) {
+  assert.deepEqual(pdfFiles.get(name), readFileSync(pdfRoot + 'cmaps/' + name), name)
+}
+for (const name of ['FoxitSymbol.pfb', 'FoxitDingbats.pfb', 'jbig2.wasm', 'openjpeg.wasm']) {
+  const dir = name.endsWith('.wasm') ? 'wasm/' : 'standard_fonts/'
+  assert.deepEqual(pdfFiles.get(name), readFileSync(pdfRoot + dir + name), name)
+}
+const browser = await chromium.launch({ executablePath: process.env.CHROME_EXECUTABLE })
 async function open(name, bytes, expected = 'rendered', protectedFile = false, simulateFailure = false, disableWorkers = false) {
   const page = await browser.newPage({ viewport: { width: 390, height: 720 } })
   const workers = []
@@ -20,7 +49,7 @@ async function open(name, bytes, expected = 'rendered', protectedFile = false, s
   })
   await page.exposeFunction('loadPdfAsset', file => {
     assert.match(file, /^[\w.-]+$/)
-    return asset('pdf/' + file).toString('base64')
+    return pdfFiles.get(file).toString('base64')
   })
   await page.setContent(asset('shell.html').toString())
   if (disableWorkers) await page.evaluate(() => { window.Worker = undefined })

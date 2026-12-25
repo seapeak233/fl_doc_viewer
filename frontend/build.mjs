@@ -1,7 +1,7 @@
 import { notices } from './notices.mjs'
 import { build } from 'esbuild'
 import { gzipSync } from 'node:zlib'
-import { copyFileSync, mkdirSync, readdirSync, writeFileSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 
 const packages = new Set()
 const out = '../assets'
@@ -42,11 +42,32 @@ for (const name of ['markdown', 'docx', 'pptx', 'excel', 'pdf', 'doc', 'ppt', 'o
 const pdf = 'node_modules/pdfjs-dist/'
 rmSync(out + '/pdf', { recursive: true, force: true })
 mkdirSync(out + '/pdf')
-for (const dir of ['cmaps', 'standard_fonts', 'wasm']) {
-  for (const file of readdirSync(pdf + dir)) {
-    if (/\.(bcmap|ttf|pfb|wasm)$/.test(file) && !/^(quickjs|qcms)/.test(file)) {
-      copyFileSync(pdf + dir + '/' + file, out + '/pdf/' + file)
+// 与 pdf.js 的 useSystemFonts、enableXfa 设置对应。扫描件仍需两种图像解码器。
+for (const name of ['FoxitSymbol.pfb', 'FoxitDingbats.pfb']) {
+  copyFileSync(pdf + 'standard_fonts/' + name, out + '/pdf/' + name)
+}
+for (const name of ['jbig2.wasm', 'openjpeg.wasm']) {
+  writeFileSync(out + '/pdf/' + name + '.gz', gzipSync(readFileSync(pdf + 'wasm/' + name), { level: 9 }))
+}
+
+// 将相似映射表的相邻片段放到 gzip 的 32 KiB 滑动窗口内。每组可独立解压。
+const groups = new Map()
+for (const name of readdirSync(pdf + 'cmaps').sort()) {
+  if (!name.endsWith('.bcmap')) continue
+  const group = name.match(/^Uni(GB|CNS|JIS|KS)/)?.[1] ?? 'other'
+  if (!groups.has(group)) groups.set(group, new Map())
+  groups.get(group).set(name, readFileSync(pdf + 'cmaps/' + name))
+}
+for (const [group, files] of groups) {
+  const block = 2048
+  const sizes = Object.fromEntries([...files].map(([name, data]) => [name, data.length]))
+  const chunks = [Buffer.from(JSON.stringify({ block, sizes }) + '\n')]
+  const max = Math.max(...Object.values(sizes))
+  for (let offset = 0; offset < max; offset += block) {
+    for (const data of files.values()) {
+      if (offset < data.length) chunks.push(data.subarray(offset, offset + block))
     }
   }
+  writeFileSync(out + '/pdf/' + group + '.bcmap.gz', gzipSync(Buffer.concat(chunks), { level: 9 }))
 }
 notices(packages)
