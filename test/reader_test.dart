@@ -42,21 +42,62 @@ void main() {
       ('gbk', [0xd6, 0xd0, 0xce, 0xc4]),
     ]) {
       await file.writeAsBytes(bytes);
-      final text = await readTextFile((file.path, bytes.length));
+      final text = indexText((file.path, bytes.length, false));
       expect(text.encoding, encoding);
-      expect(text.blocks.single, '中文');
+      expect(await readTextBlock(file.path, text, 0), '中文');
     }
   });
 
-  test('空行与跨分块字符完整，长行限制布局长度', () {
-    expect(splitText('a\r\n\r\nb\rc'), ['a\n\nb\nc']);
-    final long = '${'中' * 2047}🥭${'A' * 10000}';
-    final parts = splitText(long);
-    expect(parts.join(), long);
-    for (final part in parts) {
-      expect(part.length, lessThanOrEqualTo(2048));
-      expect(utf8.decode(utf8.encode(part)), part);
+  test('10 MiB 超长单行不会常驻内存，支持首尾随机读和跨块字符', () async {
+    final out = file.openWrite();
+    out.write('${'x' * (textBlockBytes - 1)}🥭');
+    for (var i = 0; i < 639; i++) {
+      out.write('a' * textBlockBytes);
     }
+    out.write('结束');
+    await out.close();
+    final index = indexText((file.path, await file.length(), false));
+    expect(index.blocks.length, 641);
+    expect(
+      index.blocks.every((b) => b.end - b.start <= textBlockBytes),
+      isTrue,
+    );
+    expect(await readTextBlock(file.path, index, 1), startsWith('🥭'));
+    expect(await readTextBlock(file.path, index, 640), endsWith('结束'));
+    expect(
+      await readTextBlock(file.path, index, 0),
+      'x' * (textBlockBytes - 1),
+    );
+    await file.writeAsString('short');
+    await expectLater(
+      readTextBlock(file.path, index, 1),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
+
+  test('UTF-16 代理对、GBK 双字节和 Markdown 代码围栏跨块', () async {
+    for (final (bytes, expected) in [
+      (
+        [
+          0xff,
+          0xfe,
+          ...List.filled(textBlockBytes - 2, 0),
+          0x3e,
+          0xd8,
+          0x6d,
+          0xdd,
+        ],
+        '🥭',
+      ),
+      ([...List.filled(textBlockBytes - 1, 65), 0xd6, 0xd0, 0xce, 0xc4], '中文'),
+    ]) {
+      await file.writeAsBytes(bytes);
+      final index = indexText((file.path, bytes.length, false));
+      expect(await readTextBlock(file.path, index, 1), expected);
+    }
+    await file.writeAsString('~~~dart\r\n${'code\r\n' * 3000}~~~\n');
+    final index = indexText((file.path, await file.length(), true));
+    expect(await readTextBlock(file.path, index, 1), startsWith('~~~\ncode'));
   });
 
   test('异步传输按字节上限读取，块可单独还原', () async {
@@ -76,6 +117,8 @@ void main() {
     addTearDown(controller.dispose);
     expect(controller.isReady, isFalse);
     expect(controller.sheetIndex, -1);
+    expect(controller.fontSize, isNull);
+    expect(await controller.setFontSize(18), isFalse);
     expect(await controller.selectSheet(0), isFalse);
     expect(await controller.nextPage(), isFalse);
   });

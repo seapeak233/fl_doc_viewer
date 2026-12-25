@@ -20,6 +20,9 @@ body { display:flex; flex-direction:column; height:100vh }
 .page-card > .plain-text { position:absolute; inset:0; overflow:auto }
 .plain-text { white-space:pre-wrap; overflow-wrap:anywhere; background:white; padding:20px; min-height:100%; box-sizing:border-box }
 #content.article { background:white; padding:6px 20px; overflow-wrap:anywhere }
+#content.reader { position:relative; overflow-anchor:none; background:white; padding:8px 16px }
+.reader > section { display:flow-root; min-height:1em; overflow-wrap:anywhere }
+.text > section { white-space:pre-wrap; tab-size:4 }
 .article img { max-width:100% }
 .article pre, .article table { display:block; overflow:auto }
 .article code { font:0.9em/1.6 monospace; background:#f2f5f8; border-radius:4px; padding:2px 4px }
@@ -35,6 +38,8 @@ body { display:flex; flex-direction:column; height:100vh }
 .sheet thead th:first-child { z-index:2 }
 .sheet td { min-width:72px; max-width:320px; white-space:pre-wrap; overflow-wrap:anywhere }
 #content .docx-wrapper { display:block; padding:0; background:transparent }
+#content .page-card.docx-wrapper { background:white }
+#content .page-card.word-chunk:not(:empty) { aspect-ratio:auto !important }
 #content .page-card > section.docx { margin:0; box-shadow:none }
 </style>
 </head>

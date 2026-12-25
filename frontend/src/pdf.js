@@ -1,11 +1,11 @@
 import { getDocument, PasswordResponses, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.min.mjs'
 import { pageList } from './pages.js'
 import { startWorker } from './worker.js'
-import { content, install, requestPassword, showText } from './viewer.js'
+import { content, install, request, requestPassword, showText } from './viewer.js'
 
 class LocalAssets {
   async fetch({ filename }) {
-    const data = await window.flutter_inappwebview.callHandler('flDocPdfAsset', filename)
+    const data = await request('flDocPdfAsset', filename)
     if (!data) throw new Error('缺少 PDF 资源')
     return Uint8Array.from(atob(data), char => char.charCodeAt(0))
   }

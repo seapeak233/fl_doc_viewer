@@ -7,13 +7,14 @@ function card() {
 }
 
 // 按可视区上部的阅读位置跟踪页码。程序跳转时保留目标页，直到用户再次滚动。
-function track(pages) {
+export function track(pages, onChange) {
   let current = 0
   let requestedTop = -1
   let scheduled = false
   const update = number => {
     if (current === number) return
     current = number
+    onChange?.(current - 1)
     emit('pageChanged', { page: current, pageCount: pages.length })
   }
   function locate() {
@@ -90,7 +91,7 @@ function splitFlow(section, plan) {
 }
 
 // 已由 Word 解析器生成的页面各自缩放，横向和纵向纸张可以混排。
-export function wordPages(nodes) {
+export async function wordPages(nodes) {
   if (!nodes.length) throw new Error('没有可预览的页面')
   content.className = 'pages'
   const plans = nodes.map(measureFlow)
@@ -110,10 +111,34 @@ export function wordPages(nodes) {
   }
   fit()
   new ResizeObserver(fit).observe(content)
+  // 已测量的 Word 页面在离屏时保留尺寸，避免滚动和缩放反复排版全文。
+  if (pages.length > 8) {
+    for (let i = 0; i < pages.length; i += 64) {
+      const batch = pages.slice(i, i + 64)
+      const heights = batch.map(page => page.offsetHeight)
+      batch.forEach((page, j) => {
+        page.style.contentVisibility = 'auto'
+        page.style.containIntrinsicHeight = 'auto ' + heights[j] + 'px'
+      })
+      await nextFrame()
+    }
+  }
   return track(pages)
 }
 
-// 只保留视口及其上下邻域中的画布或幻灯片，离开后仍保留尺寸占位。
+// Word 分片的实际高度取决于排版。回收时通过宽高比占位。
+export function mountWordChunk(host, mount) {
+  const before = host.getBoundingClientRect()
+  const top = content.scrollTop
+  host.classList.add('word-chunk')
+  mount()
+  if (host.offsetHeight) host.style.aspectRatio = String(host.clientWidth / host.offsetHeight)
+  if (before.bottom <= content.getBoundingClientRect().top) {
+    content.scrollTop = top + host.getBoundingClientRect().height - before.height
+  }
+}
+
+// 只保留视口及其上下邻域中的画布、幻灯片或 Word 分片。
 export async function pageList(count, ratio, draw) {
   if (!count) throw new Error('没有可预览的页面')
   content.className = 'pages'

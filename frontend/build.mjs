@@ -28,7 +28,7 @@ async function bundle(name) {
   return result.outputFiles[0].text
 }
 
-for (const name of ['markdown', 'docx', 'pptx', 'excel', 'pdf', 'doc', 'ppt', 'office']) {
+for (const name of ['text', 'markdown', 'docx', 'pptx', 'excel', 'pdf', 'doc', 'ppt', 'office']) {
   let source = await bundle(name)
   if (['pdf', 'excel', 'office', 'doc', 'markdown'].includes(name)) {
     // Worker 脚本和入口一起分发。保留函数形式，禁用 Worker 时可在原页面运行。

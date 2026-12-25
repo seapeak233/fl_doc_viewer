@@ -56,13 +56,28 @@ async function open(name, bytes, expected = 'rendered', protectedFile = false, s
   await page.evaluate(() => {
     window.events = []
     window.prompts = []
-    window.flutter_inappwebview = {
-      callHandler: async (key, value) => key === 'flDocEvent'
-        ? events.push(value)
-        : key === 'flDocPassword' ? (prompts.push(value), value ? 'demo123' : 'wrong')
-          : loadPdfAsset(value)
+    window.reads = []
+    window.flDocSend = async (id, key, value) => {
+      if (!id && key === 'flDocEvent') return events.push(value)
+      if (key === 'flDocPassword') {
+        prompts.push(value)
+        return flDocReply(id, value ? 'demo123' : 'wrong')
+      }
+      if (key === 'flDocTextBlock') {
+        reads.push(value)
+        return flDocReply(id, await readBlock(value))
+      }
+      if (key === 'flDocPdfAsset') return flDocReply(id, await loadPdfAsset(value))
+      throw new Error('Unknown method ' + key)
     }
   })
+  await page.evaluate(gunzipSync(asset(name + '.js.gz')).toString())
+  const reader = ['text', 'markdown'].includes(name)
+  if (reader) {
+    const blocks = Array.isArray(bytes) ? bytes : [bytes.toString()]
+    await page.exposeFunction('readBlock', index => blocks[index])
+    assert(await page.evaluate(count => flDoc.begin({ count, fontSize: 16, encoding: 'utf-8' }), blocks.length))
+  }
   if (simulateFailure) {
     await page.evaluate(() => {
       const create = document.createElementNS.bind(document)
@@ -73,16 +88,17 @@ async function open(name, bytes, expected = 'rendered', protectedFile = false, s
       HTMLCanvasElement.prototype.getContext = () => { throw new Error('Canvas unavailable') }
     })
   }
-  await page.evaluate(gunzipSync(asset(name + '.js.gz')).toString())
-  if (name !== 'ppt' && bytes.readUInt32BE() === 0xd0cf11e0) {
-    await page.evaluate(gunzipSync(asset('office.js.gz')).toString())
+  if (!reader) {
+    if (name !== 'ppt' && bytes.readUInt32BE() === 0xd0cf11e0) {
+      await page.evaluate(gunzipSync(asset('office.js.gz')).toString())
+    }
+    assert(await page.evaluate(size => flDoc.begin(size), bytes.length))
+    for (let start = 0; start < bytes.length; start += 196608) {
+      const chunk = bytes.subarray(start, start + 196608)
+      assert.equal(await page.evaluate(data => flDoc.append(data), chunk.toString('base64')), start + chunk.length)
+    }
+    assert(await page.evaluate(() => flDoc.finish()))
   }
-  assert(await page.evaluate(size => flDoc.begin(size), bytes.length))
-  for (let start = 0; start < bytes.length; start += 196608) {
-    const chunk = bytes.subarray(start, start + 196608)
-    assert.equal(await page.evaluate(data => flDoc.append(data), chunk.toString('base64')), start + chunk.length)
-  }
-  assert(await page.evaluate(() => flDoc.finish()))
   await page.waitForFunction(() => events.some(e => ['rendered', 'error'].includes(e.type)))
   const events = await page.evaluate(() => window.events)
   console.log(name, events)
@@ -91,7 +107,7 @@ async function open(name, bytes, expected = 'rendered', protectedFile = false, s
   assert.deepEqual(requests, [])
   if (disableWorkers) assert.equal(workers.length, 0)
   else if (['pdf', 'excel', 'doc', 'markdown'].includes(name)) {
-    assert.equal(workers.length, bytes.readUInt32BE() === 0xd0cf11e0 ? 2 : 1)
+    assert.equal(workers.length, !reader && bytes.readUInt32BE() === 0xd0cf11e0 ? 2 : 1)
     assert(workers.every(url => url.startsWith('blob:')))
   }
   if (simulateFailure) {
@@ -130,6 +146,22 @@ try {
   await md.locator('a').click()
   assert.equal(await md.evaluate(() => events.at(-1).type), 'linkTap')
   assert.equal(md.url(), 'about:blank')
+  for (const type of ['text', 'markdown']) {
+    const blocks = Array.from({length: 640}, (_, i) => '# Block' + i + '\n\n' + 'a'.repeat(16360))
+    const large = await open(type, blocks)
+    assert(await large.evaluate(() => flDoc.setFontSize(22)))
+    assert.equal(await large.evaluate(() => flDoc.setFontSize(99)), false)
+    assert.equal(await large.locator('#content').evaluate(el => getComputedStyle(el).fontSize), '22px')
+    assert(await large.evaluate(() => flDoc.goToPage(640)))
+    await large.waitForFunction(() => document.querySelector('section:last-child').textContent.includes('Block639'))
+    assert(await large.evaluate(() => flDoc.goToPage(1)))
+    await large.waitForFunction(() => document.querySelector('section').textContent.includes('Block0'))
+    assert(await large.evaluate(() => reads.length < 10 && document.querySelectorAll('section:not(:empty)').length <= 3))
+    await large.close()
+  }
+  const raw = await open('text', Buffer.from('<img src=x>中文🥭'))
+  assert.equal(await raw.locator('img').count(), 0)
+  assert.equal(await raw.locator('#content').textContent(), '<img src=x>中文🥭')
   const book = XLSX.utils.book_new()
   for (const name of ['第一', '第二']) {
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([[name, '<b>text</b>']]), name)
@@ -197,6 +229,14 @@ try {
   assert.equal(await longDoc.getByText('第159段', {exact:true}).count(), 1)
   await longDoc.evaluate(() => { document.querySelector('#content').scrollTop = 0 })
   await longDoc.waitForFunction(() => events.at(-1).data.page === 1)
+  const many = Array.from({ length: 600 }, (_, i) => '<w:p><w:r><w:t>段落' + i + '</w:t></w:r></w:p>').join('')
+  zip.file('word/document.xml', xml.replace('<w:body>', '<w:body>' + many))
+  const chunked = await open('docx', await zip.generateAsync({ type: 'nodebuffer' }))
+  await chunked.getByText('段落599', { exact: true }).waitFor()
+  await chunked.waitForFunction(() => !document.querySelector('.page-card').firstElementChild)
+  assert(await chunked.evaluate(() => flDoc.goToPage(1)))
+  await chunked.getByText('段落0', { exact: true }).waitFor()
+  assert(await chunked.locator('section.docx article > p').count() < 300)
   const paths = process.argv.slice(2)
   if (!paths.length) {
     for (const ext of ['doc', 'ppt', 'docx', 'pdf', 'pptx', 'xlsx', 'md']) paths.push('../example/samples/sample.' + ext)
@@ -204,7 +244,7 @@ try {
   for (const ext of ['pdf', 'docx', 'pptx', 'xlsx']) paths.push('../example/samples/protected.' + ext)
   for (const path of paths) {
     const ext = path.split('.').pop()
-    const page = await open(({ md: 'markdown', xls: 'excel', xlsx: 'excel' })[ext] || ext, readFileSync(path), 'rendered', path.includes('/protected.'))
+    const page = await open(({ txt: 'text', md: 'markdown', xls: 'excel', xlsx: 'excel' })[ext] || ext, readFileSync(path), 'rendered', path.includes('/protected.'))
     if (process.env.PREVIEW_DIR) await page.screenshot({ path: process.env.PREVIEW_DIR + '/' + ext + '.png' })
   }
 } finally {

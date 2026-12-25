@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -5,6 +6,8 @@ import 'package:fl_doc_viewer/fl_doc_viewer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'adapters/inappwebview.dart';
+import 'adapters/webview_flutter.dart';
 import 'preview_page.dart';
 
 void main() => runApp(
@@ -18,8 +21,46 @@ void main() => runApp(
   ),
 );
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  static const adapters = <String, DocWebViewAdapter>{
+    'webview_flutter': FlutterDocWebView.new,
+    'flutter_inappwebview': InAppDocWebView.new,
+  };
+  String selected = adapters.keys.first;
+  late DocViewerPreloader preloader = DocViewerPreloader(
+    webViewAdapter: adapters[selected],
+  );
+
+  void _changeAdapter(String? name) {
+    if (name == null || name == selected) return;
+    unawaited(preloader.dispose());
+    setState(() {
+      selected = name;
+      preloader = DocViewerPreloader(webViewAdapter: adapters[name]);
+    });
+    unawaited(preloader.warmUp());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(preloader.warmUp());
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(preloader.dispose());
+    super.dispose();
+  }
 
   static const samples = [
     ('sample.pdf', '本地阅读指南', Color(0xffc33c37)),
@@ -70,9 +111,11 @@ class HomePage extends StatelessWidget {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => PreviewPage(path: path!, name: name),
+        builder: (_) =>
+            PreviewPage(path: path!, name: name, preloader: preloader),
       ),
     );
+    if (mounted) unawaited(preloader.warmUp());
   }
 
   @override
@@ -93,7 +136,21 @@ class HomePage extends StatelessWidget {
                 '离线阅读 PDF、Office、文本和 Markdown。',
                 style: TextStyle(color: Color(0xff536278)),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
+              DropdownButtonFormField<String>(
+                initialValue: selected,
+                decoration: const InputDecoration(
+                  labelText: 'WebView',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.web_asset),
+                ),
+                items: [
+                  for (final name in adapters.keys)
+                    DropdownMenuItem(value: name, child: Text(name)),
+                ],
+                onChanged: _changeAdapter,
+              ),
+              const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: () => _open(context),
                 style: FilledButton.styleFrom(

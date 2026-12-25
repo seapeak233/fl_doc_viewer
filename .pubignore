@@ -1,0 +1,17 @@
+.dart_tool/
+.flutter-plugins*
+.idea/
+.kotlin/
+.DS_Store
+*.iml
+*.jsonl
+build/
+coverage/
+node_modules/
+pubspec.lock
+/frontend/
+/doc/images/*
+!/doc/images/home.png
+!/doc/images/password.png
+/example/android/
+/example/ios/

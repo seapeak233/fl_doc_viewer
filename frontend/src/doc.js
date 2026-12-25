@@ -1,28 +1,36 @@
 import { mountMsDoc } from '@file-viewer/doc'
-import { processOnce } from './worker.js'
+import { processor } from './worker.js'
 import { content, install } from './viewer.js'
-import { wordPages } from './pages.js'
+import { mountWordChunk, pageList, wordPages } from './pages.js'
 
 install(async bytes => {
-  mountMsDoc(content, await processOnce(bytes))
+  const worker = await processor()
+  const result = await worker.call({ bytes })
+  if (result.count) {
+    return pageList(result.count, 1 / 1.414, async (host, page) => {
+      const section = await worker.call({ page })
+      mountWordChunk(host, () => mountMsDoc(host, section))
+    })
+  }
+  worker.close()
+  mountMsDoc(content, result)
   const root = content.querySelector('.msdoc-root')
   const pages = [...root.querySelectorAll(':scope > .msdoc-layout-page')]
   if (pages.length) return wordPages(pages)
   // 先处理显式分页符，再由 wordPages 对长正文分段。
   const breaks = [...root.querySelectorAll('.msdoc-page-break')]
-  let current = root
-  const sections = [root]
-  for (const marker of breaks) {
-    if (!current.contains(marker)) continue
+  // 从末尾切分，每个段落最多搬移一次。
+  const sections = []
+  for (const marker of breaks.reverse()) {
+    if (!root.contains(marker)) continue
     const range = document.createRange()
     range.setStartAfter(marker)
-    range.setEnd(current, current.childNodes.length)
-    const next = current.cloneNode(false)
+    range.setEnd(root, root.childNodes.length)
+    const next = root.cloneNode(false)
     next.append(range.extractContents())
     marker.remove()
-    current.after(next)
+    root.after(next)
     sections.push(next)
-    current = next
   }
-  return wordPages(sections)
+  return wordPages([root, ...sections.reverse()])
 })

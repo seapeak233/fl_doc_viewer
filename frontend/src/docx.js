@@ -1,5 +1,5 @@
-import { renderAsync } from 'docx-preview'
-import { wordPages } from './pages.js'
+import { parseAsync, renderDocument } from 'docx-preview'
+import { mountWordChunk, pageList, wordPages } from './pages.js'
 import JSZip from 'jszip'
 import { content, install, showText } from './viewer.js'
 
@@ -49,15 +49,54 @@ async function bodyText(bytes) {
   return body && !doc.querySelector('parsererror') ? readText(body).trim() : ''
 }
 
+// 大文件先解析文档模型，视口附近才创建正文 DOM。每次克隆当前分片，
+// 防止 docx-preview 在处理显式分页符时改写原始段落，导致再次滚回时丢字。
+async function longDocument(doc, options) {
+  const body = doc.documentPart.body
+  const children = body.children
+  const stride = 32
+  let styled = false
+  function fit(host) {
+    for (const section of host.querySelectorAll(':scope > section.docx')) {
+      if (section.offsetWidth) section.style.zoom = host.clientWidth / section.offsetWidth
+    }
+  }
+  new ResizeObserver(() => {
+    content.querySelectorAll('.page-card.docx-wrapper:not(:empty)').forEach(fit)
+  }).observe(content)
+  return pageList(Math.ceil(children.length / stride), 1 / 1.414, async (host, number) => {
+    const start = (number - 1) * stride
+    doc.documentPart.body = { ...body, children: structuredClone(children.slice(start, start + stride)) }
+    const nodes = await renderDocument(doc, {
+      ...options, useBase64URL: true, ignoreFonts: styled,
+      renderEndnotes: start + stride >= children.length
+    })
+    if (!styled) {
+      content.prepend(...nodes.filter(node => node.nodeName === 'STYLE'))
+      styled = true
+    }
+    const wrapper = nodes.find(node => node.classList?.contains('docx-wrapper'))
+    mountWordChunk(host, () => {
+      host.classList.add('docx-wrapper')
+      host.replaceChildren(...wrapper.children)
+      normalizeLineSpacing(host)
+      fit(host)
+    })
+  })
+}
+
 install(async bytes => {
   try {
-    await renderAsync(bytes, content, undefined, {
+    const options = {
       ignoreLastRenderedPageBreak: false, renderAltChunks: false, renderComments: false, renderChanges: false
-    })
+    }
+    const doc = await parseAsync(bytes, options)
+    if (doc.documentPart.body.children.length > 256) return await longDocument(doc, options)
+    content.replaceChildren(...await renderDocument(doc, options))
     const wrapper = content.querySelector('.docx-wrapper')
     normalizeLineSpacing(wrapper)
     const pages = [...wrapper.querySelectorAll('section.docx')]
-    return wordPages(pages)
+    return await wordPages(pages)
   } catch (error) {
     const text = await bodyText(bytes).catch(() => '')
     if (!text) throw error

@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'document.dart';
 import 'password_prompt.dart';
@@ -13,12 +13,21 @@ import 'pdf_assets.dart';
 import 'reader.dart';
 
 part 'controller.dart';
+part 'preloader.dart';
+part 'web_view.dart';
 
 const _assets = 'packages/fl_doc_viewer/assets/';
 String _inflate(Uint8List data) => utf8.decode(gzip.decode(data));
 
-/// 本地只读预览。纯文本使用 Flutter，其余格式使用独立 WebView。父组件需要提供有限宽高。
+/// 本地只读预览。每个文件使用独立 WebView。父组件需要提供有限宽高。
 class DocViewer extends StatelessWidget {
+  static DocWebViewAdapter? _defaultAdapter;
+
+  /// 可在 runApp 前指定默认适配器。显式传给组件的适配器优先。
+  static void configure({required DocWebViewAdapter webViewAdapter}) {
+    _defaultAdapter = webViewAdapter;
+  }
+
   const DocViewer({
     super.key,
     required this.path,
@@ -27,6 +36,8 @@ class DocViewer extends StatelessWidget {
     this.onEvent,
     this.controller,
     this.textStyle,
+    this.webViewAdapter,
+    this.preloader,
     this.loadingBuilder,
     this.errorBuilder,
     this.maxBytes = 32 * 1024 * 1024,
@@ -39,7 +50,15 @@ class DocViewer extends StatelessWidget {
   final DocType? type;
   final ValueChanged<DocEvent>? onEvent;
   final DocViewerController? controller;
+
+  /// 文本和 Markdown 初始字号、字体族、颜色和行高。
   final TextStyle? textStyle;
+
+  /// 优先使用此适配器，其次使用预热器的适配器，最后使用全局配置。
+  final DocWebViewAdapter? webViewAdapter;
+
+  /// 可选，使用已完成预热的空 WebView。
+  final DocViewerPreloader? preloader;
   final WidgetBuilder? loadingBuilder;
   final Widget Function(BuildContext, DocEvent)? errorBuilder;
   final int maxBytes;
@@ -49,8 +68,11 @@ class DocViewer extends StatelessWidget {
   Widget build(BuildContext context) {
     final format =
         type ?? DocType.detect(fileName ?? '') ?? DocType.detect(path);
+    final adapter =
+        webViewAdapter ?? preloader?.webViewAdapter ?? _defaultAdapter;
     return _Session(
-      key: ValueKey((path, fileName, format, maxBytes, timeout)),
+      key: ValueKey((path, fileName, format, maxBytes, timeout, adapter)),
+      adapter: adapter,
       options: this,
       format: format,
     );
@@ -59,7 +81,13 @@ class DocViewer extends StatelessWidget {
 
 // 文件切换时销毁整份会话，避免旧页面的事件传给下一份文档。
 class _Session extends StatefulWidget {
-  const _Session({super.key, required this.options, required this.format});
+  const _Session({
+    super.key,
+    required this.options,
+    required this.format,
+    required this.adapter,
+  });
+  final DocWebViewAdapter? adapter;
   final DocViewer options;
   final DocType? format;
 
@@ -69,8 +97,14 @@ class _Session extends StatefulWidget {
 
 class _SessionState extends State<_Session> {
   DocEvent? _error;
-  InAppWebViewController? _webView;
-  TextDocument? _text;
+  late final _bridge = DocWebViewBridge._(this);
+  DocWebView? _webView;
+  Widget? _surface;
+  TextIndex? _textIndex;
+  final _pdfAssets = PdfAssets('${_assets}pdf/');
+  double? _fontSize;
+  bool get _isReader =>
+      widget.format == DocType.text || widget.format == DocType.markdown;
   int _page = 0;
   int _pageCount = 0;
   int _sheetIndex = -1;
@@ -78,9 +112,7 @@ class _SessionState extends State<_Session> {
   Timer? _timer;
   Completer<String?>? _password;
   bool _retry = false;
-  String? _html;
   late int _length;
-  bool _started = false;
   bool _rendered = false;
   bool get _active => mounted && _error == null;
 
@@ -103,9 +135,17 @@ class _SessionState extends State<_Session> {
   @override
   void dispose() {
     widget.options.controller?._unbind(this);
+    _releaseView();
     _timer?.cancel();
     _password?.complete(null);
     super.dispose();
+  }
+
+  void _releaseView() {
+    _bridge._detach();
+    _surface = null;
+    unawaited(_webView?.dispose());
+    _webView = null;
   }
 
   void _event(DocEvent event) {
@@ -117,12 +157,17 @@ class _SessionState extends State<_Session> {
       setState(() {
         if (event.type == 'error') {
           _error = event;
+          _releaseView();
         } else {
           _rendered = true;
         }
       });
     }
     final data = event.data;
+    if ((event.type == 'rendered' || event.type == 'fontSizeChanged') &&
+        data['fontSize'] is num) {
+      _fontSize = (data['fontSize'] as num).toDouble();
+    }
     if (event.type == 'pageChanged' &&
         data['page'] is int &&
         data['pageCount'] is int) {
@@ -138,6 +183,7 @@ class _SessionState extends State<_Session> {
     if (const {
       'pageChanged',
       'sheetChanged',
+      'fontSizeChanged',
       'rendered',
       'error',
     }.contains(event.type)) {
@@ -146,12 +192,11 @@ class _SessionState extends State<_Session> {
     widget.options.onEvent?.call(event);
   }
 
-  Future<bool> _command(String method, int value) async {
-    if (!_active || _webView == null) return false;
+  Future<bool> _command(String method, num value) async {
+    final evaluate = _bridge._evaluate;
+    if (!_active || evaluate == null) return false;
     try {
-      final result = await _webView!.evaluateJavascript(
-        source: 'window.flDoc.$method($value)',
-      );
+      final result = await evaluate('window.flDoc.$method($value)');
       return _active && result == true;
     } catch (_) {
       return false;
@@ -167,41 +212,63 @@ class _SessionState extends State<_Session> {
       _length = await checkFile(options.path, options.maxBytes);
       if (!_active) return;
       if (widget.format == null) return _fail('unsupported');
-      if (widget.format == DocType.text) {
-        _event(const DocEvent('ready'));
-        final text = await compute(readTextFile, (options.path, _length));
+      final adapter = widget.adapter;
+      if (adapter == null) return _fail('missingAdapter');
+      var view = options.preloader?._take(adapter);
+      if (view == null) {
+        final html = await rootBundle.loadString('${_assets}shell.html');
         if (!_active) return;
-        _text = text;
-        _event(DocEvent('progress', {'loaded': _length, 'total': _length}));
-        _event(DocEvent('rendered', {'encoding': text.encoding}));
-        return;
+        view = adapter(html);
       }
-      final html = await rootBundle.loadString('${_assets}shell.html');
-      if (_active) setState(() => _html = html);
+      _webView = view;
+      final surface = view.build(_bridge);
+      if (_active) setState(() => _surface = surface);
     } on DocEvent catch (error) {
       _event(error);
     } on FileSystemException {
       _fail('unreadable');
-    } catch (_) {
+    } on FlutterError {
       _fail('assets');
+    } catch (_) {
+      _fail('engine');
     }
   }
 
-  Future<String?> _requestPassword(
-    JavaScriptHandlerFunctionData request,
-  ) async {
-    if (!_active ||
+  Future<Object?> _request(String method, Object? value) async {
+    if (!_active) return null;
+    if (method == 'flDocPdfAsset' &&
+        widget.format == DocType.pdf &&
+        value is String) {
+      try {
+        return await _pdfAssets.fetch(value);
+      } on FlutterError {
+        return null;
+      }
+    }
+    final index = _textIndex;
+    if (method == 'flDocTextBlock' &&
+        index != null &&
+        value is int &&
+        value >= 0 &&
+        value < index.blocks.length) {
+      try {
+        return await readTextBlock(widget.options.path, index, value);
+      } on FileSystemException {
+        _fail('unreadable');
+        return null;
+      }
+    }
+    if (method != 'flDocPassword' ||
+        _isReader ||
         _rendered ||
         _password != null ||
-        !request.isMainFrame ||
-        request.args.length != 1 ||
-        request.args.first is! bool) {
+        value is! bool) {
       return null;
     }
     _timer?.cancel();
     final pending = Completer<String?>();
     setState(() {
-      _retry = request.args.first as bool;
+      _retry = value;
       _password = pending;
     });
     _event(DocEvent('passwordRequired', {'retry': _retry}));
@@ -216,56 +283,69 @@ class _SessionState extends State<_Session> {
     pending.complete(password);
   }
 
-  void _register(InAppWebViewController controller) {
-    _webView = controller;
-    if (widget.format != DocType.markdown) {
-      controller.addJavaScriptHandler(
-        handlerName: 'flDocPassword',
-        callback: _requestPassword,
-      );
-    }
-    controller.addJavaScriptHandler(
-      handlerName: 'flDocEvent',
-      callback: (JavaScriptHandlerFunctionData request) {
-        if (!request.isMainFrame || request.args.length != 1) return;
-        final event = DocEvent.fromMessage(request.args.first);
-        if (event != null) _event(event);
-      },
-    );
-    if (widget.format != DocType.pdf) return;
-    final pdfAssets = PdfAssets('${_assets}pdf/');
-    controller.addJavaScriptHandler(
-      handlerName: 'flDocPdfAsset',
-      callback: (JavaScriptHandlerFunctionData request) async {
-        if (!_active || !request.isMainFrame || request.args.length != 1) {
-          return null;
-        }
-        final name = request.args.first;
-        if (name is! String) return null;
-        try {
-          return await pdfAssets.fetch(name);
-        } on FlutterError {
-          return null;
-        }
-      },
-    );
-  }
-
   Future<String> _script(String name) async {
     final asset = await rootBundle.load('$_assets$name.js.gz');
     return compute(_inflate, Uint8List.sublistView(asset));
   }
 
-  Future<void> _load(InAppWebViewController controller) async {
-    if (_started || !_active) return;
-    _started = true;
+  Future<void> _loadReader(
+    DocJavaScriptEvaluator evaluate,
+    String script,
+  ) async {
+    final options = widget.options;
+    _event(const DocEvent('ready'));
+    final index = await compute(indexText, (
+      options.path,
+      _length,
+      widget.format == DocType.markdown,
+    ));
+    if (!_active) return;
+    _event(DocEvent('progress', {'loaded': _length, 'total': _length}));
+    _textIndex = index;
+    final ext = (options.fileName ?? options.path)
+        .split('.')
+        .last
+        .toLowerCase();
+    final plain =
+        widget.format == DocType.markdown ||
+        const {
+          'txt',
+          'text',
+          'csv',
+          'tsv',
+          'srt',
+          'vtt',
+          'ass',
+          'rst',
+          'adoc',
+          'org',
+        }.contains(ext);
+    final style = options.textStyle;
+    final color = style?.color?.toARGB32();
+    final config = jsonEncode({
+      'count': index.blocks.length,
+      'encoding': index.encoding,
+      'fontSize': (style?.fontSize ?? (plain ? 16.0 : 14.0)).clamp(8, 72),
+      'family': style?.fontFamily ?? (plain ? null : 'monospace'),
+      'height': style?.height,
+      if (color != null)
+        'color':
+            '#${((color << 8 | color >> 24) & 0xffffffff).toRadixString(16).padLeft(8, '0')}',
+    });
+    final accepted = await evaluate('$script\nwindow.flDoc.begin($config)');
+    if (accepted != true) _fail('engine');
+  }
+
+  Future<void> _load(DocJavaScriptEvaluator evaluate, String setup) async {
     try {
       final format = widget.format!;
-      final script = await _script(format.name);
+      final script = setup + await _script(format.name);
       if (!_active) return;
-      final ready = await controller.evaluateJavascript(
-        source: '$script\nwindow.flDoc.begin($_length)',
-      );
+      if (_isReader) {
+        await _loadReader(evaluate, script);
+        return;
+      }
+      final ready = await evaluate('$script\nwindow.flDoc.begin($_length)');
       if (!_active) return;
       if (ready != true) return _fail('engine');
       _event(const DocEvent('ready'));
@@ -285,12 +365,10 @@ class _SessionState extends State<_Session> {
             }.contains(format)) {
           final office = await _script('office');
           if (!_active) return;
-          await controller.evaluateJavascript(source: office);
+          await evaluate('$office\ntrue');
           if (!_active) return;
         }
-        final ack = await controller.evaluateJavascript(
-          source: 'window.flDoc.append("${chunk.data}")',
-        );
+        final ack = await evaluate('window.flDoc.append("${chunk.data}")');
         if (!_active) return;
         sent += chunk.length;
         if (ack != sent) return _fail('transfer');
@@ -298,9 +376,7 @@ class _SessionState extends State<_Session> {
       }
       if (!_active) return;
       if (sent != _length) return _fail('transfer');
-      final accepted = await controller.evaluateJavascript(
-        source: 'window.flDoc.finish()',
-      );
+      final accepted = await evaluate('window.flDoc.finish()');
       if (accepted != true) _fail('transfer');
     } on FileSystemException {
       _fail('unreadable');
@@ -315,68 +391,10 @@ class _SessionState extends State<_Session> {
       return widget.options.errorBuilder?.call(context, error) ??
           const Center(child: Text('无法预览此文档'));
     }
-    if (_text case final text?) {
-      final name = widget.options.fileName ?? widget.options.path;
-      final ext = name.split('.').last.toLowerCase();
-      final plain = const {
-        'txt',
-        'text',
-        'csv',
-        'tsv',
-        'srt',
-        'vtt',
-        'ass',
-        'rst',
-        'adoc',
-        'org',
-      }.contains(ext);
-      final style = TextStyle(
-        color: Theme.of(context).colorScheme.onSurface,
-        fontSize: plain ? 16 : 14,
-        height: 1.55,
-        fontFamily: plain ? null : 'monospace',
-      ).merge(widget.options.textStyle);
-      return ListView.builder(
-        primary: false,
-        padding: const EdgeInsets.all(16),
-        itemCount: text.blocks.length,
-        itemBuilder: (_, index) => Text(text.blocks[index], style: style),
-      );
-    }
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (_html != null)
-          InAppWebView(
-            initialData: InAppWebViewInitialData(data: _html!),
-            initialSettings: InAppWebViewSettings(
-              allowFileAccess: false,
-              allowContentAccess: false,
-              allowFileAccessFromFileURLs: false,
-              allowUniversalAccessFromFileURLs: false,
-              blockNetworkLoads: true,
-              javaScriptBridgeForMainFrameOnly: true,
-              javaScriptHandlersForMainFrameOnly: true,
-              useShouldOverrideUrlLoading: true,
-              allowsLinkPreview: false,
-              disableContextMenu: true,
-              supportZoom: true,
-              displayZoomControls: false,
-              builtInZoomControls: true,
-              domStorageEnabled: false,
-              cacheEnabled: false,
-            ),
-            shouldOverrideUrlLoading: (_, action) async =>
-                !_started && action.request.url?.toString() == 'about:blank'
-                ? NavigationActionPolicy.ALLOW
-                : NavigationActionPolicy.CANCEL,
-            onWebViewCreated: _register,
-            onLoadStop: (controller, _) => _load(controller),
-            onReceivedError: (_, request, _) {
-              if (request.isForMainFrame == true) _fail('engine');
-            },
-            onWebContentProcessDidTerminate: (_) => _fail('engine'),
-          ),
+        ?_surface,
         if (_password != null)
           PasswordPrompt(
             key: ObjectKey(_password),

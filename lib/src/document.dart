@@ -117,7 +117,10 @@ class DocEvent {
 }
 
 Future<int> checkFile(String path, int limit) async {
-  if (!path.startsWith('/') || path.startsWith('//') || path.contains('\x00')) {
+  final absolute =
+      path.startsWith('/') ||
+      (Platform.isWindows && RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(path));
+  if (!absolute || path.startsWith('//') || path.contains('\x00')) {
     throw const DocEvent('error', {'code': 'invalidPath'});
   }
   final stat = await File(path).stat();

@@ -11,6 +11,21 @@ class DocViewerController extends ChangeNotifier {
   int get page => _session?._page ?? 0;
   int get pageCount => _session?._pageCount ?? 0;
 
+  /// 仅文本和 Markdown 提供字号，单位为 CSS 像素。
+  double? get fontSize => _session?._fontSize;
+
+  /// 设置为 8 到 72 之间的字号。
+  Future<bool> setFontSize(double size) async {
+    if (!isReady ||
+        fontSize == null ||
+        !size.isFinite ||
+        size < 8 ||
+        size > 72) {
+      return false;
+    }
+    return _session!._command('setFontSize', size);
+  }
+
   /// 只包含可见的工作表。
   List<String> get sheets => _session?._sheets ?? const [];
 

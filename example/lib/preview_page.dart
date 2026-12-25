@@ -3,7 +3,14 @@ import 'package:flutter/material.dart';
 
 /// 工具栏和弹窗完全属于示例应用，宿主可以自由替换或省略。
 class PreviewPage extends StatefulWidget {
-  const PreviewPage({super.key, required this.path, required this.name});
+  const PreviewPage({
+    super.key,
+    required this.path,
+    required this.name,
+    this.preloader,
+  });
+
+  final DocViewerPreloader? preloader;
 
   final String path;
   final String name;
@@ -14,6 +21,7 @@ class PreviewPage extends StatefulWidget {
 
 class _PreviewPageState extends State<PreviewPage> {
   final controller = DocViewerController();
+  double initialFontSize = 16;
 
   @override
   void dispose() {
@@ -76,52 +84,67 @@ class _PreviewPageState extends State<PreviewPage> {
     if (!controller.isReady) return const SizedBox.shrink();
     final sheets = controller.sheets;
     final count = controller.pageCount;
-    if (sheets.isEmpty && count <= 1) return const SizedBox.shrink();
+    final size = controller.fontSize;
+    if (sheets.isEmpty && count == 0 && size == null) {
+      return const SizedBox.shrink();
+    }
+    final page = controller.page;
     return Material(
       color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (sheets.isNotEmpty && controller.sheetIndex >= 0)
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: _chooseSheet,
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xff15674c),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.table_chart_outlined, size: 19),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            sheets[controller.sheetIndex],
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Icon(Icons.expand_more, size: 18),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            if (count > 1) ...[
+            if (size != null) ...[
               IconButton(
-                onPressed: controller.page > 1 ? controller.previousPage : null,
+                onPressed: size <= 8
+                    ? null
+                    : () => controller.setFontSize((size - 2).clamp(8.0, 72.0)),
+                tooltip: '缩小字号',
+                icon: const Icon(Icons.text_decrease),
+              ),
+              TextButton(
+                onPressed: () => controller.setFontSize(initialFontSize),
+                child: Text('${size.toStringAsFixed(0)} px · 重置'),
+              ),
+              IconButton(
+                onPressed: size >= 72
+                    ? null
+                    : () => controller.setFontSize((size + 2).clamp(8.0, 72.0)),
+                tooltip: '放大字号',
+                icon: const Icon(Icons.text_increase),
+              ),
+            ],
+            if (sheets.isNotEmpty && controller.sheetIndex >= 0)
+              TextButton.icon(
+                onPressed: _chooseSheet,
+                icon: const Icon(Icons.table_chart_outlined),
+                label: Text('${sheets[controller.sheetIndex]} ▾'),
+              ),
+            if (count > 1 || (count == 1 && size == null)) ...[
+              IconButton(
+                onPressed: page > 1 ? () => controller.goToPage(1) : null,
+                tooltip: '首页',
+                icon: const Icon(Icons.first_page),
+              ),
+              IconButton(
+                onPressed: page > 1 ? controller.previousPage : null,
                 tooltip: '上一页',
                 icon: const Icon(Icons.chevron_left),
               ),
-              Text('${controller.page} / $count'),
+              Text('$page / $count'),
               IconButton(
-                onPressed: controller.page < count ? controller.nextPage : null,
+                onPressed: page < count ? controller.nextPage : null,
                 tooltip: '下一页',
                 icon: const Icon(Icons.chevron_right),
+              ),
+              IconButton(
+                onPressed: page < count
+                    ? () => controller.goToPage(count)
+                    : null,
+                tooltip: '末页',
+                icon: const Icon(Icons.last_page),
               ),
             ],
           ],
@@ -141,7 +164,11 @@ class _PreviewPageState extends State<PreviewPage> {
               path: widget.path,
               fileName: widget.name,
               controller: controller,
+              preloader: widget.preloader,
               onEvent: (event) {
+                if (event.type == 'rendered') {
+                  initialFontSize = controller.fontSize ?? 16;
+                }
                 if (event.type == 'linkTap') {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text('已拦截链接 ${event.data['href']}')),

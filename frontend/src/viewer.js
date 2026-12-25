@@ -1,10 +1,33 @@
 export const content = document.getElementById('content')
 export const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
+// 宿主只需提供一个单向字符串通道。id 0 为无须回复的事件。
+const pending = new Map()
+let serial = 0
+window.flDocReply = (id, value) => {
+  const resolve = pending.get(id)
+  pending.delete(id)
+  resolve?.(value)
+  return true
+}
+
+export function request(method, value) {
+  return new Promise((resolve, reject) => {
+    const id = ++serial
+    pending.set(id, resolve)
+    try {
+      window.flDocSend(id, method, value)
+    } catch (error) {
+      pending.delete(id)
+      reject(error)
+    }
+  })
+}
+
 export const emit = (type, data = {}) =>
-  window.flutter_inappwebview.callHandler('flDocEvent', { type, data })
+  window.flDocSend(0, 'flDocEvent', { type, data })
 
 export async function requestPassword(retry) {
-  const password = await window.flutter_inappwebview.callHandler('flDocPassword', retry)
+  const password = await request('flDocPassword', retry)
   if (!password) throw new Error('已取消输入')
   return password
 }
@@ -13,8 +36,7 @@ export function fail(error) {
   emit('error', { code: 'render', message: String(error?.message || error).slice(0, 300) })
 }
 
-export function install(render) {
-  let bytes, offset = 0
+export function interceptLinks() {
   document.addEventListener('click', event => {
     const link = event.target.closest('a')
     if (!link) return
@@ -22,6 +44,11 @@ export function install(render) {
     event.stopImmediatePropagation()
     emit('linkTap', { href: link.getAttribute('href') || '' })
   }, true)
+}
+
+export function install(render) {
+  let bytes, offset = 0
+  interceptLinks()
   window.flDoc = {
     begin(size) {
       bytes = new Uint8Array(size)
