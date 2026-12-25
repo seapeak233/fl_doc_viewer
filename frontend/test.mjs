@@ -136,6 +136,31 @@ try {
   }
   const zip = await JSZip.loadAsync(readFileSync('../example/samples/sample.docx'))
   const xml = await zip.file('word/document.xml').async('string')
+  // 自动行距 60/240 曾让大字号正文的多行文字叠在一起。覆盖直接设置和段落样式。
+  const styles = await zip.file('word/styles.xml').async('string')
+  const tight = '<w:spacing w:line="60" w:lineRule="auto"/>'
+  const style = '<w:style w:type="paragraph" w:styleId="Tight"><w:pPr>' + tight + '</w:pPr></w:style>'
+  zip.file('word/styles.xml', styles.replace('</w:styles>', style + '</w:styles>'))
+  const spacingCases = [
+    tight, '<w:pStyle w:val="Tight"/>', '<w:spacing w:line="300" w:lineRule="auto"/>',
+    '<w:spacing w:line="360" w:lineRule="exact"/>'
+  ].map(props => '<w:p><w:pPr>' + props + '</w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr>' +
+    '<w:t>第一行</w:t><w:br/><w:t>第二行</w:t></w:r></w:p>').join('')
+  zip.file('word/document.xml', xml.replace('<w:body>', '<w:body>' + spacingCases))
+  const spacing = await open('docx', await zip.generateAsync({ type: 'nodebuffer' }))
+  const heights = await spacing.locator('section.docx article > p').evaluateAll(nodes =>
+    nodes.slice(0, 4).map(p => {
+      const span = p.querySelector('span')
+      const style = getComputedStyle(span)
+      return [parseFloat(style.lineHeight), parseFloat(style.fontSize), p.offsetHeight]
+    }))
+  assert.equal(heights.length, 4)
+  for (const [line, font, height] of heights.slice(0, 2)) {
+    assert(line >= font && height >= 2 * font)
+  }
+  assert(Math.abs(heights[2][0] / heights[2][1] - 1.25) < 0.01)
+  assert.equal(heights[3][0], 24)
+  zip.file('word/styles.xml', styles)
   const paragraphs = Array.from({ length: 160 }, (_, i) => '<w:p><w:r><w:t>第' + i + '段</w:t></w:r></w:p>').join('')
   zip.file('word/document.xml', xml.replace('<w:body>', '<w:body>' + paragraphs))
   const longDoc = await open('docx', await zip.generateAsync({ type: 'nodebuffer' }))

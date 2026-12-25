@@ -3,6 +3,22 @@ import { wordPages } from './pages.js'
 import JSZip from 'jszip'
 import { content, install, showText } from './viewer.js'
 
+// docx-preview 将自动行距转换为无单位倍数（如 60/240 = 0.25）。
+// 浏览器没有 Word 的行网格约束，过小的倍数会让相邻行重叠。
+function normalizeLineSpacing(wrapper) {
+  function adjust(style) {
+    const height = style?.lineHeight
+    // 带单位的固定值和 calc() 不参与倍数比较。
+    if (height && Number(height) < 1) style.lineHeight = '1.5'
+  }
+  for (const sheet of content.querySelectorAll('style')) {
+    for (const rule of sheet.sheet?.cssRules ?? []) adjust(rule.style)
+  }
+  for (const paragraph of wrapper.querySelectorAll('p[style]')) {
+    if (paragraph.style.lineHeight && paragraph.textContent.trim()) adjust(paragraph.style)
+  }
+}
+
 // 保留公式层级。单纯拼接 m:t 会把分数 1/2 错显示为 12。
 function readText(node) {
   const children = [...node.children]
@@ -39,6 +55,7 @@ install(async bytes => {
       ignoreLastRenderedPageBreak: false, renderAltChunks: false, renderComments: false, renderChanges: false
     })
     const wrapper = content.querySelector('.docx-wrapper')
+    normalizeLineSpacing(wrapper)
     const pages = [...wrapper.querySelectorAll('section.docx')]
     return wordPages(pages)
   } catch (error) {
