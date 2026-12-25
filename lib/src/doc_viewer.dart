@@ -1,0 +1,238 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+
+import 'document.dart';
+
+const _assets = 'packages/fl_doc_viewer/assets/';
+String _inflate(Uint8List data) => utf8.decode(gzip.decode(data));
+
+/// 用隔离的 WebView 展示一个已落盘的文档。父组件需要提供有限宽高。
+class DocViewer extends StatelessWidget {
+  const DocViewer({
+    super.key,
+    required this.path,
+    this.fileName,
+    this.type,
+    this.onEvent,
+    this.loadingBuilder,
+    this.errorBuilder,
+    this.maxBytes = 32 * 1024 * 1024,
+    this.timeout = const Duration(seconds: 60),
+  }) : assert(maxBytes > 0);
+
+  /// 本地绝对路径。使用原始文件名或 [type] 识别无后缀缓存文件。
+  final String path;
+  final String? fileName;
+  final DocType? type;
+  final ValueChanged<DocEvent>? onEvent;
+  final WidgetBuilder? loadingBuilder;
+  final Widget Function(BuildContext, DocEvent)? errorBuilder;
+  final int maxBytes;
+  final Duration timeout;
+
+  @override
+  Widget build(BuildContext context) {
+    final format =
+        type ?? DocType.detect(fileName ?? '') ?? DocType.detect(path);
+    return _Session(
+      key: ValueKey((path, fileName, format, maxBytes, timeout)),
+      options: this,
+      format: format,
+    );
+  }
+}
+
+// 文件切换时销毁整份会话，避免旧页面的事件传给下一份文档。
+class _Session extends StatefulWidget {
+  const _Session({super.key, required this.options, required this.format});
+  final DocViewer options;
+  final DocType? format;
+
+  @override
+  State<_Session> createState() => _SessionState();
+}
+
+class _SessionState extends State<_Session> {
+  DocEvent? _error;
+  Timer? _timer;
+  String? _html;
+  late int _length;
+  bool _started = false;
+  bool _rendered = false;
+  bool get _active => mounted && _error == null;
+
+  @override
+  void initState() {
+    super.initState();
+    _prepare();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _event(DocEvent event) {
+    if (!_active) return;
+    if (event.type == 'error' || event.type == 'rendered') {
+      _timer?.cancel();
+      setState(() {
+        if (event.type == 'error') {
+          _error = event;
+        } else {
+          _rendered = true;
+        }
+      });
+    }
+    widget.options.onEvent?.call(event);
+  }
+
+  void _fail(String code) => _event(DocEvent('error', {'code': code}));
+
+  Future<void> _prepare() async {
+    final options = widget.options;
+    _timer = Timer(options.timeout, () => _fail('timeout'));
+    try {
+      _length = await checkFile(options.path, options.maxBytes);
+      if (!_active) return;
+      if (widget.format == null) return _fail('unsupported');
+      final html = await rootBundle.loadString('${_assets}shell.html');
+      if (_active) setState(() => _html = html);
+    } on DocEvent catch (error) {
+      _event(error);
+    } on FileSystemException {
+      _fail('unreadable');
+    } catch (_) {
+      _fail('assets');
+    }
+  }
+
+  void _register(InAppWebViewController controller) {
+    controller.addJavaScriptHandler(
+      handlerName: 'flDocEvent',
+      callback: (JavaScriptHandlerFunctionData request) {
+        if (!request.isMainFrame || request.args.length != 1) return;
+        final event = DocEvent.fromMessage(request.args.first);
+        if (event != null) _event(event);
+      },
+    );
+    if (widget.format != DocType.pdf) return;
+    controller.addJavaScriptHandler(
+      handlerName: 'flDocPdfAsset',
+      callback: (JavaScriptHandlerFunctionData request) async {
+        if (!_active || !request.isMainFrame || request.args.length != 1) {
+          return null;
+        }
+        final name = request.args.first;
+        if (name is! String ||
+            !RegExp(r'^[a-zA-Z0-9_-]+\.(bcmap|ttf|pfb|wasm)$').hasMatch(name)) {
+          return null;
+        }
+        try {
+          final data = await rootBundle.load('${_assets}pdf/$name');
+          return base64Encode(Uint8List.sublistView(data));
+        } on FlutterError {
+          return null;
+        }
+      },
+    );
+  }
+
+  Future<void> _load(InAppWebViewController controller) async {
+    if (_started || !_active) return;
+    _started = true;
+    try {
+      final asset = await rootBundle.load(
+        '$_assets${widget.format!.name}.js.gz',
+      );
+      final script = await compute(_inflate, Uint8List.sublistView(asset));
+      if (!_active) return;
+      final ready = await controller.evaluateJavascript(
+        source: '$script\nwindow.flDoc.begin($_length)',
+      );
+      if (!_active) return;
+      if (ready != true) return _fail('engine');
+      _event(const DocEvent('ready'));
+      var sent = 0;
+      // 每块等待 WebView 确认。JS 只接收 Base64 字符，不接收文件路径。
+      final stream = File(widget.options.path).openRead(0, _length);
+      await for (final bytes in stream) {
+        if (!_active) return;
+        final ack = await controller.evaluateJavascript(
+          source: 'window.flDoc.append("${base64Encode(bytes)}")',
+        );
+        if (!_active) return;
+        sent += bytes.length;
+        if (ack != sent) return _fail('transfer');
+        _event(DocEvent('progress', {'loaded': sent, 'total': _length}));
+      }
+      if (!_active) return;
+      if (sent != _length) return _fail('transfer');
+      final accepted = await controller.evaluateJavascript(
+        source: 'window.flDoc.finish()',
+      );
+      if (accepted != true) _fail('transfer');
+    } on FileSystemException {
+      _fail('unreadable');
+    } catch (_) {
+      _fail('engine');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error case final error?) {
+      return widget.options.errorBuilder?.call(context, error) ??
+          const Center(child: Text('无法预览此文档'));
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (_html != null)
+          InAppWebView(
+            initialData: InAppWebViewInitialData(data: _html!),
+            initialSettings: InAppWebViewSettings(
+              allowFileAccess: false,
+              allowContentAccess: false,
+              allowFileAccessFromFileURLs: false,
+              allowUniversalAccessFromFileURLs: false,
+              blockNetworkLoads: true,
+              javaScriptBridgeForMainFrameOnly: true,
+              javaScriptHandlersForMainFrameOnly: true,
+              useShouldOverrideUrlLoading: true,
+              allowsLinkPreview: false,
+              disableContextMenu: true,
+              supportZoom: true,
+              displayZoomControls: false,
+              builtInZoomControls: true,
+              domStorageEnabled: false,
+              cacheEnabled: false,
+            ),
+            shouldOverrideUrlLoading: (_, action) async =>
+                !_started && action.request.url?.toString() == 'about:blank'
+                ? NavigationActionPolicy.ALLOW
+                : NavigationActionPolicy.CANCEL,
+            onWebViewCreated: _register,
+            onLoadStop: (controller, _) => _load(controller),
+            onReceivedError: (_, request, _) {
+              if (request.isForMainFrame == true) _fail('engine');
+            },
+            onWebContentProcessDidTerminate: (_) => _fail('engine'),
+          ),
+        if (!_rendered)
+          widget.options.loadingBuilder?.call(context) ??
+              const ColoredBox(
+                color: Colors.white,
+                child: Center(child: CircularProgressIndicator()),
+              ),
+      ],
+    );
+  }
+}

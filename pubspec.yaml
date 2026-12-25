@@ -1,0 +1,22 @@
+name: fl_doc_viewer
+description: Read-only local document previews for Android and iOS using flutter_inappwebview and bundled PDF, Office and Markdown renderers.
+version: 0.1.0
+repository: https://github.com/seapeak233/fl_doc_viewer
+platforms:
+  android:
+  ios:
+environment:
+  sdk: ^3.8.0
+  flutter: ">=3.32.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_inappwebview: ^6.2.0-beta.3
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  assets:
+    - assets/
+    - assets/pdf/

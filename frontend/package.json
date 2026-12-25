@@ -1,0 +1,21 @@
+{
+  "name": "fl-doc-viewer-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test.mjs"
+  },
+  "dependencies": {
+    "docx-preview": "0.4.1",
+    "markdown-it": "15.2.1",
+    "pdfjs-dist": "5.7.284",
+    "pptx-preview": "1.0.7",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "core-js": "3.49.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1"
+  }
+}

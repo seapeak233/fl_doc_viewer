@@ -1,0 +1,162 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:fl_doc_viewer/fl_doc_viewer.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+void main() => runApp(
+  MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      colorSchemeSeed: const Color(0xff2255ac),
+      scaffoldBackgroundColor: const Color(0xfff5f7fb),
+    ),
+    home: const HomePage(),
+  ),
+);
+
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+
+  static const samples = [
+    ('pdf', '本地阅读指南', Color(0xffc33c37)),
+    ('docx', '徒步装备清单', Color(0xff2861b2)),
+    ('xlsx', '出行预算', Color(0xff167552)),
+    ('pptx', '周末徒步计划', Color(0xffc05923)),
+    ('md', '格式与链接示例', Color(0xff4c5870)),
+  ];
+
+  Future<void> _open(BuildContext context, {String? sample}) async {
+    final String name;
+    final String? path;
+    try {
+      if (sample != null) {
+        name = 'sample.$sample';
+        final bytes = await rootBundle.load('samples/$name');
+        final file = File('${Directory.systemTemp.path}/fl_doc_viewer_$name');
+        await file.writeAsBytes(Uint8List.sublistView(bytes));
+        path = file.path;
+      } else {
+        final files = await FilePicker.pickFiles();
+        if (files.isEmpty) return;
+        name = files.first.name;
+        path = files.first.path;
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('读取文件失败')));
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    if (path == null || DocType.detect(name) == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请选择支持的本地文档')));
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: Text(name)),
+          body: SafeArea(
+            child: DocViewer(
+              path: path!,
+              fileName: name,
+              onEvent: (event) {
+                if (event.type == 'linkTap') {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('已拦截链接 ${event.data['href']}')),
+                  );
+                }
+              },
+              errorBuilder: (_, event) =>
+                  Center(child: Text('预览失败（${event.data['code']}）')),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(22, 42, 22, 24),
+            children: [
+              const Text(
+                '本地文档预览',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 28),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                '直接在设备上阅读 PDF、Office 和 Markdown 文档。',
+                style: TextStyle(color: Color(0xff536278)),
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: () => _open(context),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: const Icon(Icons.folder_open),
+                label: const Text('选择本地文档'),
+              ),
+              const SizedBox(height: 36),
+              const Text(
+                '离线示例',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 18),
+              ),
+              const SizedBox(height: 12),
+              Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (final (ext, title, color) in samples)
+                      ListTile(
+                        minTileHeight: 72,
+                        leading: Container(
+                          width: 52,
+                          height: 36,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: .09),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            ext.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: color,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        title: Text(title),
+                        trailing: const Icon(
+                          Icons.chevron_right,
+                          color: Color(0xff97a2b3),
+                        ),
+                        onTap: () => _open(context, sample: ext),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
