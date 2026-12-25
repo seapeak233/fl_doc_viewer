@@ -4,12 +4,19 @@ import 'package:fl_doc_viewer/fl_doc_viewer.dart';
 import 'package:flutter/widgets.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
-/// Adapter for webview_flutter 4.x and webview_flutter_android 4.x.
+/// Adapter for webview_flutter on Android and iOS.
 class FlutterDocWebView extends DocWebView {
   FlutterDocWebView(super.html);
 
-  final _controller = WebViewController();
+  final _controller = WebViewController.fromPlatformCreationParams(
+    WebViewPlatform.instance is WebKitWebViewPlatform
+        ? WebKitWebViewControllerCreationParams(
+            javaScriptCanOpenWindowsAutomatically: false,
+          )
+        : const PlatformWebViewControllerCreationParams(),
+  );
   final _loaded = Completer<bool>();
   DocWebViewBridge? _bridge;
   bool _started = false;
@@ -27,12 +34,19 @@ class FlutterDocWebView extends DocWebView {
       if (platform is AndroidWebViewController) {
         await platform.setAllowFileAccess(false);
         await platform.setAllowContentAccess(false);
+      } else if (platform is WebKitWebViewController) {
+        await platform.setAllowsBackForwardNavigationGestures(false);
+        await platform.setAllowsLinkPreview(false);
       }
       await _controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       await _controller.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) =>
-              !_loaded.isCompleted && request.url == 'about:blank'
+              !_loaded.isCompleted &&
+                  request.isMainFrame &&
+                  (request.url == 'about:blank' ||
+                      (platform is WebKitWebViewController &&
+                          request.url.isEmpty))
               ? NavigationDecision.navigate
               : NavigationDecision.prevent,
           onPageFinished: (_) {

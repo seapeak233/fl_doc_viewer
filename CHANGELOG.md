@@ -1,9 +1,9 @@
-## 1.0.0
+## 0.1.0
 
 Initial release for Android and iOS.
 
 - Preview local PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, plain text and Markdown files offline.
-- Inject a WebView per viewer or set an app-wide default. The core has no WebView plugin dependency. The example includes independent adapters for `webview_flutter` and `flutter_inappwebview`.
+- Inject a WebView per viewer or set an app-wide default. The core has no WebView plugin dependency. The example includes adapters for `webview_flutter`, `webview_all` and `flutter_inappwebview` on Android and iOS.
 - Control pages, visible worksheets and text size with `DocViewerController`. The example includes a horizontally scrollable Flutter toolbar.
 - Optionally warm up an empty WebView with `DocViewerPreloader`.
 - Index text and Markdown in a background isolate and load nearby blocks on demand. Support UTF-8, BOM-marked UTF-16 and GBK.

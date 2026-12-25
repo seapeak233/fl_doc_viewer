@@ -6,8 +6,7 @@ import 'package:fl_doc_viewer/fl_doc_viewer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'adapters/inappwebview.dart';
-import 'adapters/webview_flutter.dart';
+import 'adapters.dart';
 import 'preview_page.dart';
 
 void main() => runApp(
@@ -29,10 +28,6 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  static const adapters = <String, DocWebViewAdapter>{
-    'webview_flutter': FlutterDocWebView.new,
-    'flutter_inappwebview': InAppDocWebView.new,
-  };
   String selected = adapters.keys.first;
   late DocViewerPreloader preloader = DocViewerPreloader(
     webViewAdapter: adapters[selected],

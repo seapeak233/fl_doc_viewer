@@ -16,20 +16,22 @@ Preview local PDFs, Office documents, Markdown and text files offline in Flutter
 
 The core requires Flutter 3.32 or later and Dart 3.8 or later. **Choose one WebView adapter** for Android and iOS. The core has no WebView plugin dependency. The selected plugin can require a newer Flutter SDK.
 
-Copy one file from the table into your app's `lib/adapters/` directory and add the corresponding dependencies. The example imports both adapters so you can switch between them on its home page.
+Copy one file from the table into your app's `lib/adapters/` directory and add the corresponding dependencies. The example imports all three adapters so you can switch between them on its home page.
 
 | Plugin | Adapter file | Dependencies used by the example |
 | --- | --- | --- |
-| Flutter's official plugin | [webview_flutter.dart](example/lib/adapters/webview_flutter.dart) | `webview_flutter: ^4.14.1`, `webview_flutter_android: ^4.13.0` |
+| Flutter's official plugin | [webview_flutter.dart](example/lib/adapters/webview_flutter.dart) | `webview_flutter: ^4.14.1`, `webview_flutter_android: ^4.13.0`, `webview_flutter_wkwebview: ^3.26.0` |
 | InAppWebView | [inappwebview.dart](example/lib/adapters/inappwebview.dart) | `flutter_inappwebview: ^6.2.0-beta.3` |
+| [webview_all](https://pub.dev/packages/webview_all) | [webview_all.dart](example/lib/adapters/webview_all.dart) | `webview_all: ^1.5.6`, `webview_all_android: ^1.5.6`, `webview_all_wkwebview: ^1.5.6` |
 
-For example, with the official plugin, the Android implementation is a direct dependency so the adapter can disable local file and content URL access.
+The official and `webview_all` adapters each import three packages to configure both platforms. On Android they disable file and content URI access. On iOS they use `WKWebView` with automatic JavaScript popups, link previews and back/forward gestures disabled. The following example uses the official plugin.
 
 ```yaml
 dependencies:
-  fl_doc_viewer: ^1.0.0
+  fl_doc_viewer: ^0.1.0
   webview_flutter: ^4.14.1
   webview_flutter_android: ^4.13.0
+  webview_flutter_wkwebview: ^3.26.0
 ```
 
 ## Choose an adapter
@@ -47,7 +49,9 @@ void main() {
 }
 ```
 
-For InAppWebView, import `adapters/inappwebview.dart` and use `InAppDocWebView.new`. That adapter uses the beta plugin's main-frame-only handler settings. You can skip global configuration by passing `DocViewer(path: path, webViewAdapter: FlutterDocWebView.new)`. A viewer's explicit adapter takes priority over its preloader's adapter and then the app default. Without any of these the viewer reports `missingAdapter`. Use a constructor tear-off or a stable factory to avoid resetting the session on rebuild.
+For `webview_all`, import `adapters/webview_all.dart` and use `AllDocWebView.new`. For InAppWebView, import `adapters/inappwebview.dart` and use `InAppDocWebView.new`. That adapter uses the beta plugin's main-frame-only handler settings.
+
+You can skip global configuration by passing `DocViewer(path: path, webViewAdapter: FlutterDocWebView.new)`. A viewer's explicit adapter takes priority over its preloader's adapter and then the app default. Without any of these the viewer reports `missingAdapter`. Use a constructor tear-off or a stable factory to avoid resetting the session on rebuild.
 
 ## Quick start
 
@@ -147,7 +151,7 @@ Use `textStyle` to set the initial font size, WebView font family, line height a
 
 ## Optional WebView warm-up
 
-Both sample adapters support warm-up. A preloader captures the current default when created. To select a specific adapter, use `DocViewerPreloader(webViewAdapter: FlutterDocWebView.new)`. A different adapter never consumes this preloaded view.
+All three sample adapters support warm-up. A preloader captures the current default when created. To select a specific adapter, use `DocViewerPreloader(webViewAdapter: FlutterDocWebView.new)`. A different adapter never consumes this preloaded view.
 
 By default a viewer starts on demand. Call `warmUp()` after the first frame of your file list to prepare one empty local HTML shell. The next viewer consumes it. If warm-up is incomplete or fails, the viewer starts normally. Call `warmUp()` again after leaving the preview to prepare another shell. This reserves WebView memory early. It never reuses documents or passwords. See the [example home page](example/lib/main.dart) for the lifecycle.
 
@@ -204,9 +208,13 @@ flutter pub get
 flutter analyze
 flutter test
 cd example
-flutter run
+flutter pub get
+flutter devices
+flutter run -d <device-id>
 flutter test integration_test/viewer_test.dart -d <device-id>
 ```
+
+On a Mac, run `open -a Simulator` to start an iOS 15 or newer simulator, then replace `<device-id>` with its ID from `flutter devices`. The home page defaults to `webview_flutter`. Use the dropdown to switch plugins. The integration suite runs all three adapters. Append `--plain-name webview_flutter` to the test command to run only the official plugin.
 
 ```sh
 cd frontend

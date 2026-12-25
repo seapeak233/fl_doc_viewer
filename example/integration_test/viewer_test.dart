@@ -1,8 +1,7 @@
 import 'dart:io';
 
 import 'package:fl_doc_viewer/fl_doc_viewer.dart';
-import 'package:fl_doc_viewer_example/adapters/inappwebview.dart';
-import 'package:fl_doc_viewer_example/adapters/webview_flutter.dart';
+import 'package:fl_doc_viewer_example/adapters.dart';
 import 'package:fl_doc_viewer_example/preview_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,11 +11,8 @@ import 'package:integration_test/integration_test.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final (name, adapter) in <(String, DocWebViewAdapter)>[
-    ('webview_flutter', FlutterDocWebView.new),
-    ('flutter_inappwebview', InAppDocWebView.new),
-  ]) {
-    group(name, () => testAdapter(adapter));
+  for (final entry in adapters.entries) {
+    group(entry.key, () => testAdapter(entry.value));
   }
 }
 

@@ -16,20 +16,22 @@
 
 核心库需要 Flutter 3.32+ 和 Dart 3.8+，不依赖任何 WebView 插件。**接入时选择一个适配器即可**。插件对 Flutter 版本可能有更高要求。
 
-将下表中的一个适配器文件复制到应用的 `lib/adapters/` 目录，添加对应依赖。示例应用同时引入两套插件，方便在首页切换验证。
+将下表中的一个适配器文件复制到应用的 `lib/adapters/` 目录，添加对应依赖。示例应用同时引入三套插件，方便在首页切换验证。
 
 | 插件 | 适配器文件 | 示例使用的依赖 |
 | --- | --- | --- |
-| Flutter 官方 WebView | [webview_flutter.dart](example/lib/adapters/webview_flutter.dart) | `webview_flutter: ^4.14.1`、`webview_flutter_android: ^4.13.0` |
+| Flutter 官方 WebView | [webview_flutter.dart](example/lib/adapters/webview_flutter.dart) | `webview_flutter: ^4.14.1`、`webview_flutter_android: ^4.13.0`、`webview_flutter_wkwebview: ^3.26.0` |
 | InAppWebView | [inappwebview.dart](example/lib/adapters/inappwebview.dart) | `flutter_inappwebview: ^6.2.0-beta.3` |
+| [webview_all](https://pub.dev/packages/webview_all) | [webview_all.dart](example/lib/adapters/webview_all.dart) | `webview_all: ^1.5.6`、`webview_all_android: ^1.5.6`、`webview_all_wkwebview: ^1.5.6` |
 
-以官方插件为例，适配器直接使用 Android 实现来关闭文件和内容 URI 访问，因此需要显式添加该平台依赖。
+官方插件和 `webview_all` 的适配器都直接使用 Android 和 iOS 的平台 API，因此需要添加表中对应的三个依赖。Android 关闭文件和内容 URI 访问。iOS 使用 `WKWebView`，关闭脚本自动开窗、链接预览和前进后退手势。以官方插件为例。
 
 ```yaml
 dependencies:
-  fl_doc_viewer: ^1.0.0
+  fl_doc_viewer: ^0.1.0
   webview_flutter: ^4.14.1
   webview_flutter_android: ^4.13.0
+  webview_flutter_wkwebview: ^3.26.0
 ```
 
 ## 选择适配器
@@ -47,7 +49,7 @@ void main() {
 }
 ```
 
-使用 InAppWebView 时改为导入 `adapters/inappwebview.dart` 并传入 `InAppDocWebView.new`。该适配器使用 beta 版插件提供的主页面通信限制。
+使用 `webview_all` 时改为导入 `adapters/webview_all.dart` 并传入 `AllDocWebView.new`。使用 InAppWebView 时导入 `adapters/inappwebview.dart` 并传入 `InAppDocWebView.new`。该适配器使用 beta 版插件提供的主页面通信限制。
 
 也可以跳过全局注册，直接传入 `DocViewer(path: path, webViewAdapter: FlutterDocWebView.new)`。组件显式指定的适配器优先，其次是预热器绑定的适配器，最后使用全局默认值。均未配置时返回 `missingAdapter`。建议传构造函数或保存好的工厂函数，避免每次重建时更换适配器导致重新加载。
 
@@ -149,7 +151,7 @@ void dispose() {
 
 ## 可选预热
 
-两套示例适配器均支持预热。`DocViewerPreloader()` 使用创建时的全局配置，也可以用 `DocViewerPreloader(webViewAdapter: FlutterDocWebView.new)` 单独指定。不同适配器之间不会共用预热实例。
+三套示例适配器均支持预热。`DocViewerPreloader()` 使用创建时的全局配置，也可以用 `DocViewerPreloader(webViewAdapter: FlutterDocWebView.new)` 单独指定。不同适配器之间不会共用预热实例。
 
 默认按需创建。列表页首帧后调用 `warmUp()`，只加载一个空的本地 HTML 外壳。下个预览消费该容器，尚未就绪或预热失败时直接冷启动。返回列表后可以再次预热。预热会提前占用 WebView 内存，不会缓存上一次的文档或密码。完整生命周期见 [示例首页](example/lib/main.dart)。
 
@@ -206,9 +208,13 @@ flutter pub get
 flutter analyze
 flutter test
 cd example
-flutter run
+flutter pub get
+flutter devices
+flutter run -d <device-id>
 flutter test integration_test/viewer_test.dart -d <device-id>
 ```
+
+在 Mac 上运行 iOS 示例时，先用 `open -a Simulator` 启动 iOS 15 或更高版本的模拟器，再把 `<device-id>` 替换为 `flutter devices` 列出的设备 ID。首页默认使用 `webview_flutter`，可在下拉菜单中切换。集成测试会依次运行三个适配器，可在测试命令末尾添加 `--plain-name webview_flutter` 只测官方插件。
 
 ```sh
 cd frontend
