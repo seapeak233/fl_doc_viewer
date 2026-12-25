@@ -1,19 +1,25 @@
-import { createSlideViewer } from '@file-viewer/ppt'
-import { content, install, paginate, requestPassword } from './viewer.js'
+import { parsePpt, renderSlideSvg, createCanvasTextMeasurer } from '@file-viewer/ppt'
+import { install, requestPassword } from './viewer.js'
+import { pageList } from './pages.js'
 
-install(async bytes => {
-  const parseOptions = {}
-  const viewer = createSlideViewer(content, { worker: false, parseOptions })
+async function parse(bytes) {
+  let password
   for (;;) {
     try {
-      const model = await viewer.load(bytes)
-      return paginate(model.slides.length, page => viewer.goTo(page - 1))
+      return parsePpt(bytes, { password })
     } catch (error) {
       if (!['ENCRYPTED_PPT', 'PASSWORD_INVALID'].includes(error.code)) throw error
-      parseOptions.password = await requestPassword(error.code === 'PASSWORD_INVALID')
-    } finally {
-      // 已加载的幻灯片无需保留打开密码。
-      if (viewer.value) delete parseOptions.password
+      password = await requestPassword(error.code === 'PASSWORD_INVALID')
     }
   }
+}
+
+install(async bytes => {
+  const model = await parse(bytes)
+  const textMeasurer = createCanvasTextMeasurer(document)
+  return pageList(model.slides.length, model.size.width / model.size.height, (host, number) => {
+    host.innerHTML = renderSlideSvg(model, number - 1, {
+      textMeasurer, textLayout: 'measured', mediaControls: false
+    })
+  })
 })

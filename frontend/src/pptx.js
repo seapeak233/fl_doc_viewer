@@ -1,13 +1,22 @@
 import { init } from 'pptx-preview'
-import { content, install, paginate } from './viewer.js'
+import { install } from './viewer.js'
+import { pageList } from './pages.js'
 
 install(async bytes => {
-  content.className = 'slides'
   const width = 960
-  const viewer = init(content, { width, mode: 'slide' })
+  const viewer = init(document.createElement('div'), { width, mode: 'list' })
   await viewer.load(bytes.buffer)
-  const fit = () => { viewer.wrapper.style.zoom = content.clientWidth / width }
-  fit()
-  new ResizeObserver(fit).observe(content)
-  return paginate(viewer.slideCount, page => viewer.renderSingleSlide(page - 1))
+  const renderer = viewer.htmlRender
+  const ratio = width / renderer.renderPort.height
+  const fit = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      if (target.firstElementChild) target.firstElementChild.style.zoom = contentRect.width / width
+    }
+  })
+  return pageList(viewer.slideCount, ratio, (host, number) => {
+    renderer.wrapper = host
+    renderer.renderSlide(number - 1)
+    host.firstElementChild.style.zoom = host.clientWidth / width
+    fit.observe(host)
+  })
 })

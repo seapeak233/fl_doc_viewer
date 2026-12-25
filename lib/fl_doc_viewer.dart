@@ -2,4 +2,4 @@
 library;
 
 export 'src/document.dart' show DocType, DocEvent;
-export 'src/doc_viewer.dart' show DocViewer;
+export 'src/doc_viewer.dart' show DocViewer, DocViewerController;

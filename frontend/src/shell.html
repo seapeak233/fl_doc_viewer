@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; connect-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=6">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="x-dns-prefetch-control" content="off">
@@ -11,14 +11,13 @@
 body { margin:0; color:#1d2838; font:16px/1.6 system-ui,sans-serif; background:#eef1f5 }
 #content { overflow:auto; flex:auto; min-height:0 }
 body { display:flex; flex-direction:column; height:100vh }
-#bar:empty { display:none }
-#bar { display:flex; align-items:center; justify-content:center; gap:12px; padding:6px 12px; background:white; border-top:1px solid #dde3ec; font-size:14px; font-variant-numeric:tabular-nums }
-#bar button, #bar select { font:inherit; background:#edf3fc; color:#235cb4; border:0; border-radius:9px; height:40px; padding:0 12px; min-width:44px }
-#bar button { font-size:22px }
-#bar button:disabled { color:#abb4c3; background:#f6f7fa }
-#bar select { max-width:46%; margin-right:auto }
-#bar span { white-space:nowrap }
-#content > canvas { display:block; margin:auto; width:100%; height:auto }
+#content.pages { padding:7px; overflow-anchor:none }
+.page-card { box-sizing:border-box; position:relative; width:100%; background:white; border-radius:2px;
+  box-shadow:0 1px 3px #172d4921,0 0 0 1px #172d4909; overflow:hidden }
+.page-card + .page-card { margin-top:8px }
+.page-card > canvas,.page-card > svg { display:block; width:100%; height:auto }
+.page-card > .pptx-preview-slide-wrapper { margin:0 !important }
+.page-card > .plain-text { position:absolute; inset:0; overflow:auto }
 .plain-text { white-space:pre-wrap; overflow-wrap:anywhere; background:white; padding:20px; min-height:100%; box-sizing:border-box }
 #content.article { background:white; padding:6px 20px; overflow-wrap:anywhere }
 .article img { max-width:100% }
@@ -35,10 +34,9 @@ body { display:flex; flex-direction:column; height:100vh }
 .sheet thead th { top:0; z-index:1 }
 .sheet thead th:first-child { z-index:2 }
 .sheet td { min-width:72px; max-width:320px; white-space:pre-wrap; overflow-wrap:anywhere }
-#content .docx-wrapper { padding:0; background:transparent }
-#content .docx-wrapper > section.docx { margin-bottom:10px; box-shadow:none }
-#content.slides { display:grid; align-items:center }
+#content .docx-wrapper { display:block; padding:0; background:transparent }
+#content .page-card > section.docx { margin:0; box-shadow:none }
 </style>
 </head>
-<body><main id="content"></main><nav id="bar"></nav></body>
+<body><main id="content"></main></body>
 </html>

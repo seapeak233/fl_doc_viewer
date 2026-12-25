@@ -14,9 +14,12 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final cache = File('${dir.path}/hash');
     await cache.writeAsString('# 本地文档\n\n${'测试内容\n' * 10000}');
+    final controller = DocViewerController();
+    addTearDown(controller.dispose);
     for (final name in [
       'demo.md',
       'broken.pdf',
+      'sample.txt',
       'sample.doc',
       'sample.ppt',
       'symbols.docx',
@@ -41,6 +44,7 @@ void main() {
           home: Scaffold(
             body: DocViewer(
               path: cache.path,
+              controller: controller,
               fileName: name,
               onEvent: (event) {
                 events.add(event);
@@ -96,6 +100,28 @@ void main() {
         expect(events.last.data['code'], 'render');
       } else {
         expect(events.last.type, 'rendered');
+        expect(controller.isReady, isTrue);
+        if (name.endsWith('.txt')) {
+          expect(find.textContaining('周末徒步'), findsOneWidget);
+          expect(controller.pageCount, 0);
+          expect(controller.sheets, isEmpty);
+        } else if (name.endsWith('.xlsx')) {
+          expect(controller.sheets, ['交通', '补给']);
+          expect(await controller.selectSheet(2), isFalse);
+          expect(await controller.selectSheet(1), isTrue);
+          for (var i = 0; i < 50 && controller.sheetIndex != 1; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(controller.sheetIndex, 1);
+        } else if (controller.pageCount > 1) {
+          expect(await controller.goToPage(0), isFalse);
+          expect(await controller.nextPage(), isTrue);
+          for (var i = 0; i < 50 && controller.page != 2; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(controller.page, 2);
+          expect(await controller.previousPage(), isTrue);
+        }
       }
     }
   });

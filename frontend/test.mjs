@@ -2,12 +2,15 @@ import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { chromium } from 'playwright-core'
+import JSZip from 'jszip'
 import * as XLSX from 'xlsx'
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_EXECUTABLE })
 const asset = name => readFileSync('../assets/' + name)
-async function open(name, bytes, expected = 'rendered', protectedFile = false, simulateFailure = false) {
+async function open(name, bytes, expected = 'rendered', protectedFile = false, simulateFailure = false, disableWorkers = false) {
   const page = await browser.newPage({ viewport: { width: 390, height: 720 } })
+  const workers = []
+  page.on('worker', worker => workers.push(worker.url()))
   page.on('pageerror', error => console.error(error))
   page.on('console', msg => { if (msg.type() === 'error') console.error(msg.text()) })
   const requests = []
@@ -20,6 +23,7 @@ async function open(name, bytes, expected = 'rendered', protectedFile = false, s
     return asset('pdf/' + file).toString('base64')
   })
   await page.setContent(asset('shell.html').toString())
+  if (disableWorkers) await page.evaluate(() => { window.Worker = undefined })
   await page.evaluate(() => {
     window.events = []
     window.prompts = []
@@ -56,16 +60,35 @@ async function open(name, bytes, expected = 'rendered', protectedFile = false, s
   assert.equal(events.at(-1).type, expected)
   assert.deepEqual(await page.evaluate(() => prompts), protectedFile ? [false, true] : [])
   assert.deepEqual(requests, [])
+  if (disableWorkers) assert.equal(workers.length, 0)
+  else if (['pdf', 'excel', 'doc', 'markdown'].includes(name)) {
+    assert.equal(workers.length, bytes.readUInt32BE() === 0xd0cf11e0 ? 2 : 1)
+    assert(workers.every(url => url.startsWith('blob:')))
+  }
   if (simulateFailure) {
     assert(events.some(e => e.type === 'fallback'))
     assert.match(await page.locator('.plain-text').innerText(), /根号/)
   } else {
     assert(!events.some(e => e.type === 'fallback'))
   }
-  if (name === 'pdf' || name === 'ppt' || name === 'pptx') {
+  assert.equal(await page.locator('button,select,#bar').count(), 0)
+  if (['pdf','doc','docx','ppt','pptx'].includes(name) && !simulateFailure && expected === 'rendered') {
+    const cards = page.locator('.page-card')
+    assert.equal(await cards.count(), events.at(-1).data.pageCount)
+    assert.equal((await cards.first().boundingBox()).width, 376)
+    await page.setViewportSize({ width: 540, height: 720 })
+    await page.waitForFunction(() => document.querySelector('.page-card').clientWidth === 526)
+    await page.setViewportSize({ width: 390, height: 720 })
+    assert.equal(await page.evaluate(() => flDoc.goToPage(0)), false)
     for (let n = 2; n <= events.at(-1).data.pageCount; n++) {
-      await page.locator('#bar button').last().click()
+      assert(await page.evaluate(index => flDoc.goToPage(index), n))
+      await page.waitForFunction(index => document.querySelectorAll('.page-card')[index - 1].childElementCount > 0, n)
       await page.waitForFunction(index => events.at(-1).data.page === index, n)
+    }
+    if (['pdf', 'ppt', 'pptx'].includes(name) && await page.locator('#content').evaluate(el => el.scrollTop > el.clientHeight + 420)) {
+      await page.waitForFunction(() => !document.querySelector('.page-card').firstElementChild)
+      assert(await page.evaluate(() => flDoc.goToPage(1)))
+      await page.waitForFunction(() => document.querySelector('.page-card').firstElementChild !== null)
     }
   }
   return page
@@ -84,11 +107,22 @@ try {
   }
   for (const bookType of ['xls', 'xlsx']) {
     const page = await open('excel', XLSX.write(book, { type: 'buffer', bookType }))
-    await page.locator('select').selectOption({ index: 1 })
+    assert.equal(await page.evaluate(() => flDoc.selectSheet(2)), false)
+    assert(await page.evaluate(() => flDoc.selectSheet(1)))
+    await page.waitForFunction(() => events.some(e => e.type === 'sheetChanged' && e.data.index === 1))
     assert.equal(await page.locator('td').first().innerText(), '第二')
     assert.equal(await page.locator('td').last().innerText(), '<b>text</b>')
   }
+  const large = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(large, XLSX.utils.aoa_to_sheet(Array.from({length:135}, (_, i) => [i])))
+  const rows = await open('excel', XLSX.write(large, { type: 'buffer', bookType: 'xlsx' }))
+  assert(await rows.evaluate(() => flDoc.goToPage(2)))
+  await rows.waitForFunction(() => events.at(-1).data.page === 2)
+  assert.equal(await rows.locator('td').first().innerText(), '100')
   await open('pdf', Buffer.from('invalid'), 'error')
+  for (const ext of ['xlsx', 'pdf']) {
+    await open(ext === 'xlsx' ? 'excel' : ext, readFileSync('../example/samples/protected.' + ext), 'rendered', true, false, true)
+  }
   for (const ext of ['docx', 'pdf']) {
     const sample = readFileSync('../example/samples/symbols.' + ext)
     const page = await open(ext, sample)
@@ -100,6 +134,15 @@ try {
     if (process.env.PREVIEW_DIR) await page.screenshot({ path: process.env.PREVIEW_DIR + '/math-' + ext + '.png' })
     await open(ext, sample, 'rendered', false, true)
   }
+  const zip = await JSZip.loadAsync(readFileSync('../example/samples/sample.docx'))
+  const xml = await zip.file('word/document.xml').async('string')
+  const paragraphs = Array.from({ length: 160 }, (_, i) => '<w:p><w:r><w:t>第' + i + '段</w:t></w:r></w:p>').join('')
+  zip.file('word/document.xml', xml.replace('<w:body>', '<w:body>' + paragraphs))
+  const longDoc = await open('docx', await zip.generateAsync({ type: 'nodebuffer' }))
+  assert(await longDoc.locator('.page-card').count() > 1)
+  assert.equal(await longDoc.getByText('第159段', {exact:true}).count(), 1)
+  await longDoc.evaluate(() => { document.querySelector('#content').scrollTop = 0 })
+  await longDoc.waitForFunction(() => events.at(-1).data.page === 1)
   const paths = process.argv.slice(2)
   if (!paths.length) {
     for (const ext of ['doc', 'ppt', 'docx', 'pdf', 'pptx', 'xlsx', 'md']) paths.push('../example/samples/sample.' + ext)

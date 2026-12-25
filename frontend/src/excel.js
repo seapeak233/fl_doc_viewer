@@ -1,77 +1,61 @@
-import { read, utils } from 'xlsx'
-import { bar, content, emit, install, paginate } from './viewer.js'
+import { content, emit, fail, install, nextFrame } from './viewer.js'
+import { processor } from './worker.js'
+
+async function tableFor({ columns, values, start }) {
+  const table = document.createElement('table')
+  const header = table.createTHead().insertRow()
+  for (const label of ['', ...columns]) {
+    const th = document.createElement('th')
+    th.textContent = label
+    header.append(th)
+  }
+  const body = table.createTBody()
+  let budget = 0
+  for (const [i, row] of values.entries()) {
+    const tr = body.insertRow()
+    const th = document.createElement('th')
+    th.textContent = start + i + 1
+    tr.append(th)
+    for (const value of row) {
+      const td = tr.insertCell()
+      if (Array.isArray(value)) [td.textContent, td.colSpan, td.rowSpan] = value
+      else td.textContent = value
+      if (++budget % 400 === 0) await nextFrame()
+    }
+  }
+  return table
+}
 
 install(async bytes => {
-  // SheetJS 也会把任意文本当 CSV，先检查 ZIP 或 OLE 文件头。
-  const signature = new DataView(bytes.buffer).getUint32(0)
-  if (signature !== 0x504b0304 && signature !== 0xd0cf11e0) throw new Error('无效的工作簿')
-  const book = read(bytes, { type: 'array', cellHTML: false, cellFormula: false })
-  const names = book.SheetNames.filter((_, index) => !book.Workbook?.Sheets?.[index]?.Hidden)
-  if (!names.length) throw new Error('没有可见工作表')
   content.className = 'sheet'
-  const tabs = document.createElement('select')
-  tabs.ariaLabel = '工作表'
-  names.forEach(name => tabs.add(new Option(name)))
-  async function select() {
-    const name = names[tabs.selectedIndex]
-    const sheet = book.Sheets[name]
-    const { s, e } = utils.decode_range(sheet['!ref'] || 'A1')
-    if (s.c < 0 || s.r < 0 || e.c < s.c || e.r < s.r || e.c >= 16384 || e.r >= 1048576) {
-      throw new Error('无效的工作表范围')
-    }
-    // 避免为稀疏表格一次性创建大量 DOM 节点。
-    const rows = Math.max(1, Math.min(100, Math.floor(8000 / (e.c - s.c + 1))))
-    const pageCount = Math.ceil((e.r - s.r + 1) / rows)
-    bar.replaceChildren(tabs)
-    emit('sheetChanged', { name, index: tabs.selectedIndex, pageCount })
-    await paginate(pageCount, page => {
-      const table = document.createElement('table')
-      const header = table.createTHead().insertRow()
-      header.append(document.createElement('th'))
-      for (let col = s.c; col <= e.c; col++) {
-        const head = document.createElement('th')
-        head.textContent = utils.encode_col(col)
-        header.append(head)
-      }
-      const start = s.r + rows * (page - 1)
-      const end = Math.min(e.r, start + rows - 1)
-      // 跨页合并区域在每页显示一次左上角的值。
-      const spans = new Map()
-      for (const merge of sheet['!merges'] || []) {
-        const top = Math.max(start, merge.s.r)
-        const bottom = Math.min(end, merge.e.r)
-        const left = Math.max(s.c, merge.s.c)
-        const right = Math.min(e.c, merge.e.c)
-        if (top > bottom || left > right) continue
-        for (let r = top; r <= bottom; r++) {
-          for (let c = left; c <= right; c++) {
-            spans.set(r * 16384 + c, null)
-          }
-        }
-        spans.set(top * 16384 + left, { origin: merge.s, height: bottom - top + 1, width: right - left + 1 })
-      }
-      const body = table.createTBody()
-      for (let row = start; row <= end; row++) {
-        const tr = body.insertRow()
-        const number = document.createElement('th')
-        number.textContent = row + 1
-        tr.append(number)
-        for (let col = s.c; col <= e.c; col++) {
-          const span = spans.get(row * 16384 + col)
-          if (span === null) continue
-          const cell = sheet[utils.encode_cell(span?.origin || { r: row, c: col })]
-          const td = tr.insertCell()
-          if (span) {
-            td.rowSpan = span.height
-            td.colSpan = span.width
-          }
-          td.textContent = cell ? utils.format_cell(cell) : ''
-        }
-      }
+  const worker = await processor()
+  let current = -1, count = 0, sheets, busy = false
+  async function show(index, page, bytes) {
+    busy = true
+    try {
+      const data = await worker.call({ bytes, index, page })
+      const table = await tableFor(data)
       content.replaceChildren(table)
-    })
+      content.scrollTo(0, 0)
+      sheets = data.names
+      count = data.pageCount
+      if (index !== current) emit('sheetChanged', { name: sheets[index], index, pageCount: count })
+      current = index
+      emit('pageChanged', { page, pageCount: count })
+    } finally {
+      busy = false
+    }
   }
-  tabs.onchange = () => select().catch(error => emit('error', { code: 'render', message: error.message }))
-  await select()
-  return { sheets: names }
+  await show(0, 1, bytes)
+  window.flDoc.selectSheet = index => {
+    if (busy || !Number.isInteger(index) || index < 0 || index >= sheets.length) return false
+    show(index, 1).catch(fail)
+    return true
+  }
+  window.flDoc.goToPage = page => {
+    if (busy || !Number.isInteger(page) || page < 1 || page > count) return false
+    show(current, page).catch(fail)
+    return true
+  }
+  return { sheets }
 })

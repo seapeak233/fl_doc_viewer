@@ -1,4 +1,5 @@
 import { renderAsync } from 'docx-preview'
+import { wordPages } from './pages.js'
 import JSZip from 'jszip'
 import { content, install, showText } from './viewer.js'
 
@@ -35,16 +36,11 @@ async function bodyText(bytes) {
 install(async bytes => {
   try {
     await renderAsync(bytes, content, undefined, {
-      renderAltChunks: false, renderComments: false, renderChanges: false
+      ignoreLastRenderedPageBreak: false, renderAltChunks: false, renderComments: false, renderChanges: false
     })
     const wrapper = content.querySelector('.docx-wrapper')
     const pages = [...wrapper.querySelectorAll('section.docx')]
-    if (!pages.length) throw new Error('没有可预览的页面')
-    const width = Math.max(...pages.map(page => page.offsetWidth))
-    const fit = () => { wrapper.style.zoom = Math.min(1, content.clientWidth / width) }
-    fit()
-    new ResizeObserver(fit).observe(content)
-    return { pageCount: pages.length }
+    return wordPages(pages)
   } catch (error) {
     const text = await bodyText(bytes).catch(() => '')
     if (!text) throw error

@@ -5,6 +5,8 @@ import 'package:fl_doc_viewer/fl_doc_viewer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'preview_page.dart';
+
 void main() => runApp(
   MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -24,6 +26,7 @@ class HomePage extends StatelessWidget {
     ('sample.docx', '徒步装备清单', Color(0xff2861b2)),
     ('sample.xlsx', '出行预算', Color(0xff167552)),
     ('sample.pptx', '周末徒步计划', Color(0xffc05923)),
+    ('sample.txt', '行前备忘', Color(0xff466178)),
     ('sample.md', '格式与链接示例', Color(0xff4c5870)),
     ('sample.doc', '旧版 Word', Color(0xff2861b2)),
     ('sample.ppt', '旧版 PowerPoint', Color(0xffc05923)),
@@ -67,24 +70,7 @@ class HomePage extends StatelessWidget {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(name)),
-          body: SafeArea(
-            child: DocViewer(
-              path: path!,
-              fileName: name,
-              onEvent: (event) {
-                if (event.type == 'linkTap') {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('已拦截链接 ${event.data['href']}')),
-                  );
-                }
-              },
-              errorBuilder: (_, event) =>
-                  Center(child: Text('预览失败（${event.data['code']}）')),
-            ),
-          ),
-        ),
+        builder: (_) => PreviewPage(path: path!, name: name),
       ),
     );
   }
@@ -104,7 +90,7 @@ class HomePage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               const Text(
-                '直接在设备上阅读 PDF、Office 和 Markdown 文档。',
+                '离线阅读 PDF、Office、文本和 Markdown。',
                 style: TextStyle(color: Color(0xff536278)),
               ),
               const SizedBox(height: 24),

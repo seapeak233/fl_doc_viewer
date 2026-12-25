@@ -4,19 +4,27 @@
 
 <p>
   <img src="doc/images/home.png" width="30%" alt="示例应用的本地文档列表">
-  <img src="doc/images/android-pdf.png" width="30%" alt="中文 PDF 翻页阅读">
+  <img src="doc/images/android-pdf.png" width="30%" alt="PDF 连续滚动阅读">
+  <img src="doc/images/android-pptx.png" width="30%" alt="幻灯片宽度自适应">
+</p>
+<p>
+  <img src="doc/images/android-sheets.png" width="30%" alt="示例应用自定义工作表弹窗">
+  <img src="doc/images/android-text.png" width="30%" alt="Flutter 原生 TXT 阅读">
   <img src="doc/images/android-link.png" width="30%" alt="Markdown 链接回传到 Flutter">
 </p>
 
 | 格式 | 扩展名 | 阅读方式 |
 | --- | --- | --- |
-| PDF | `.pdf` | 按页绘制，内置 CMap 和标准字体，支持双指缩放 |
+| PDF | `.pdf` | 按需绘制可见页和相邻页，内置 CMap 和标准字体，支持双指缩放 |
 | Word | `.doc`、`.docx` | 旧版 Word 97–2003 正文、表格与图片，DOCX 页面适配和公式预览 |
 | Excel | `.xlsx`、`.xls` | 可见工作表切换、分页、冻结行列编号，显示已有单元格值 |
-| PowerPoint | `.ppt`、`.pptx` | 支持 PowerPoint 97–2003，单张幻灯片预览和翻页 |
-| Markdown | `.md`、`.markdown` | UTF-8 文本、表格、代码块和链接点击事件 |
+| PowerPoint | `.ppt`、`.pptx` | 支持 PowerPoint 97–2003，逐张纵向滚动 |
+| 纯文本 | `.txt`、`.log`、`.csv`、`.json`、`.yaml`、`.dart`、`.srt` 等 | Flutter 原生列表，支持正文、日志、配置、源码和字幕 |
+| Markdown | `.md`、`.markdown`、`.mdown`、`.mkd`、`.mkdn`、`.mdx` | UTF-8 文本、表格、代码块和链接点击事件 |
 
-只读预览，不提供编辑或保存。旧版 Office 需要真实的二进制文件，改扩展名的 HTML 或 RTF 不在支持范围内。Office 排版受系统字体和解析库限制，复杂图表、动画、嵌入媒体、旧版 XLS 编码和特殊 PDF 色彩空间可能与桌面应用有差异。Excel 不重算公式，DOCX 页数是渲染后的分节页数。
+PDF、Word 和 PowerPoint 按页纵向连续滚动，每页自动适配可用宽度，带窄边距和轻阴影。Word 优先使用文档中的分页信息，长篇单栏正文会按段落或表格边界估算分页。复杂分节、脚注、跨栏或超长表格可能保留为一张长页，页码与桌面 Word 可能不同。
+
+只读预览，不提供编辑或保存。旧版 Office 需要真实的二进制文件，改扩展名的 HTML 或 RTF 不在支持范围内。Office 排版受系统字体和解析库限制，复杂图表、动画、嵌入媒体、旧版 XLS 编码和特殊 PDF 色彩空间可能与桌面应用有差异。Excel 只显示文件中已有的值，不重算公式。
 
 ## 快速开始
 
@@ -58,6 +66,57 @@ Widget preview(String localPath, String originalName) {
 - `loadingBuilder` 和 `errorBuilder` 可替换默认提示。文件内容在同一路径下被覆盖时，更新组件的 `key` 可重新加载。
 - 默认 `maxBytes` 为 32 MiB，`timeout` 为 60 秒，覆盖首次读取到首屏渲染。分块传输后 JS 仍需整份文件，压缩文档解包也会占用额外内存。建议宿主按设备资源限制大小，并为失败场景提供系统打开入口。
 
+## 自定义翻页和工作表选择
+
+从 0.3.0 起，预览区不带翻页按钮或工作表菜单。PDF、Word 和幻灯片可直接滚动。Excel 默认显示首个可见工作表的第一页，每页最多 100 行，列多时会减少行数。需要切表或翻页时，由宿主把 `DocViewerController` 传给预览组件，在外部放置自己的控件。
+
+下面的示例在 Flutter 的 `State` 中使用下拉菜单。完整的底部弹窗和翻页工具栏见 [PreviewPage](example/lib/preview_page.dart)。
+
+```dart
+final controller = DocViewerController();
+
+@override
+void dispose() {
+  controller.dispose();
+  super.dispose();
+}
+
+Widget buildPreview(String path) => Column(
+  children: [
+    Expanded(child: DocViewer(path: path, controller: controller)),
+    ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        if (!controller.isReady || controller.sheets.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        return DropdownButton<int>(
+          value: controller.sheetIndex,
+          items: [
+            for (final (index, name) in controller.sheets.indexed)
+              DropdownMenuItem(value: index, child: Text(name)),
+          ],
+          onChanged: (index) async {
+            if (index != null) await controller.selectSheet(index);
+          },
+        );
+      },
+    ),
+  ],
+);
+```
+
+- 每个控制器同时绑定一个预览组件。监听 `isReady`、`page`、`pageCount`、`sheets` 和 `sheetIndex` 更新界面。切换文件时自动重置状态。
+- `goToPage(3)`、`nextPage()` 和 `previousPage()` 可定位页面或切换表格分页。页码从 1 开始，无分页时为 0。滚动阅读同样会通知监听器。
+- `selectSheet(0)` 切换到首个可见工作表的第一页。下标从 0 开始，无工作表时为 -1。
+- 这些方法返回 `Future<bool>`，表示指令是否被接受。未就绪、越界或表格正忙时可能返回 `false`。以监听器或事件通知的页面和工作表为准。
+
+## 原生文本预览
+
+[支持的扩展名](lib/src/document.dart) 会自动识别。无后缀或其他已知纯文本文件可传 `type: DocType.text`，可用 `textStyle` 自定义字体、字号和行高。源码和配置默认使用等宽字体，CSV、TSV 显示原文。文本模式不创建 WebView，也不执行文件中的代码。
+
+后台 isolate 读取并解码整份文件，识别带 BOM 的 UTF-16 LE/BE，其余优先 UTF-8，无法解码的无 BOM 文本尝试 GBK。编码识别可能有误。Flutter 用 `ListView.builder` 按需布局文本块，超长单行会分段显示。解码后的内容保留在内存中，仍受 `maxBytes` 的输入大小限制。
+
 ## 密码与公式
 
 <p>
@@ -74,17 +133,17 @@ Widget preview(String localPath, String originalName) {
 
 ## 事件
 
-`onEvent` 接收 `DocEvent(type, data)`。JS 通过 `flDocEvent` 通道传递对象，新增的字符串事件名和数据字段会保留。组件不会为链接自动跳转。宿主应将链接和错误详情当作不可信数据，避免原样写入日志或转交系统执行。
+`onEvent` 接收 `DocEvent(type, data)`。纯文本直接从 Dart 发出事件。其他格式的 JS 通过 `flDocEvent` 通道传递对象，新增的字符串事件名和数据字段会保留。组件不会为链接自动跳转。宿主应将链接和错误详情当作不可信数据，避免原样写入日志或转交系统执行。
 
 | type | data | 含义 |
 | --- | --- | --- |
-| `ready` | 空 | 本地引擎初始化完成，开始传文件 |
-| `progress` | `loaded`、`total` | 已传输和总字节数，不代表解析进度 |
+| `ready` | 空 | 准备读取文本或传输文件 |
+| `progress` | `loaded`、`total` | 已传输和总字节数，原生文本读取完成时发一次 |
 | `passwordRequired` | `retry` | 首次请求为 false，密码错误后为 true，输入界面由组件处理 |
 | `fallback` | `mode`、可选 `page` | 当前文档或 PDF 页已退回纯文本，mode 为 text |
-| `pageChanged` | `page`、`pageCount` | PDF、PPT、PPTX 或当前工作表页码，从 1 开始 |
+| `pageChanged` | `page`、`pageCount` | PDF、Word、幻灯片或当前工作表的页码，从 1 开始 |
 | `sheetChanged` | `name`、`index`、`pageCount` | 工作表名称、可见工作表下标（从 0 开始）和分页数 |
-| `rendered` | 按格式包含 `pageCount` 或 `sheets` | 首屏完成。首个翻页或工作表事件可能先到达 |
+| `rendered` | 按格式包含 `pageCount`、`sheets` 或 `encoding` | 首屏完成。首个翻页或工作表事件可能先到达 |
 | `linkTap` | `href` | 点击 HTML 链接，仅通知宿主 |
 | `error` | `code`，可选 `message` | 文件、引擎或渲染失败 |
 
@@ -92,11 +151,13 @@ Widget preview(String localPath, String originalName) {
 
 ## 离线加载和体积
 
-Dart 校验路径后从 Flutter 资产读取 [HTML 外壳](frontend/src/shell.html)，按当前格式解压脚本，遇到需要检测密码的 OLE 容器时再加载 Office 密码模块。通过 WebView 分块发送 Base64 数据并等待逐块确认，不把路径拼进脚本。文件切换时销毁原会话。PDF 所需字体、字符映射和图像解码资源按文件名从包内读取。
+对于 WebView 格式，Dart 校验路径后从 Flutter 资产读取 [HTML 外壳](frontend/src/shell.html)，按当前格式解压脚本，遇到需要检测密码的 OLE 容器时再加载 Office 密码模块。在后台 isolate 解压脚本、分块读取文件和编码 Base64，每块等待 WebView 确认后再继续，不把路径拼进脚本。文件切换时销毁原会话。PDF 所需字体、字符映射和图像解码资源按文件名从包内读取。
+
+PDF.js、SheetJS、旧版 DOC 和 Markdown 解析，以及 Office 密码模块优先使用随包分发的本地 Worker。Worker 无法启动时回退到 WebView 页面线程。PDF 和幻灯片只挂载视口附近的页面内容，滚远后释放画布或页面元素。Excel 分批创建单元格。DOCX、幻灯片解析和页面布局仍有同步工作，复杂或超大文件可能出现短暂停顿。
 
 WebView 禁用文件和内容访问，拦截页面导航，Android 额外禁止网络加载。页面的 CSP 禁止外部脚本、外部图片、子框架、表单和网络连接。Markdown 关闭原始 HTML，外链图片只显示替代文字。宿主仍需校验文件来源和访问权限，文件大小上限无法限制压缩包解压后的大小。
 
-[前端源码](frontend/src) 按格式用 esbuild 打包、压缩，再用 gzip 存放。只引入 PDF.js 渲染接口，不带完整工具栏、语言包、编辑器和脚本沙箱。PPTX 直接使用 npm 发行包，省去框架运行时。八份脚本合计约 1.40 MiB，含 PDF 资源、HTML 和第三方声明的资产总计约 3.82 MiB。以上为文件大小，实际安装包增量取决于宿主和平台。
+[前端源码](frontend/src) 按格式用 esbuild 打包、压缩，再用 gzip 存放。只引入 PDF.js 渲染接口，不带完整工具栏、语言包、编辑器和脚本沙箱。PPTX 直接使用 npm 发行包，省去框架运行时。八份脚本合计约 1.41 MiB，含 PDF 资源、HTML 和第三方声明的资产总计约 3.83 MiB。以上为文件大小，实际安装包增量取决于宿主和平台。
 
 ## 开发与测试
 
@@ -121,7 +182,7 @@ npm run build
 CHROME_EXECUTABLE="/path/to/chrome-or-edge" npm test
 ```
 
-浏览器测试覆盖新旧 Office、数学符号和原生公式、密码重试、纯文本回退、链接拦截、翻页、工作表切换和错误事件。也可以通过 `npm test -- /path/to/example.pdf /path/to/example.docx` 指定额外验证文件。
+浏览器测试覆盖新旧 Office、数学符号和原生公式、密码重试、纯文本回退、链接拦截、连续滚动、长正文分页、工作表切换、Worker 降级和错误事件。也可以通过 `npm test -- /path/to/example.pdf /path/to/example.docx` 指定额外验证文件。
 
 ## 许可证与来源
 
@@ -130,6 +191,7 @@ CHROME_EXECUTABLE="/path/to/chrome-or-edge" npm test
 | 组件 | 版本 | 用途 | 许可 |
 | --- | --- | --- | --- |
 | [flutter_inappwebview](https://pub.dev/packages/flutter_inappwebview) | 6.2.0-beta.3 | WebView 和 JS 通信 | Apache-2.0 |
+| [fast_gbk](https://pub.dev/packages/fast_gbk) | 1.0.0 | GBK 文本解码 | BSD-3-Clause |
 | [SheetJS CE](https://github.com/SheetJS/sheetjs) · [分发站](https://cdn.sheetjs.com/) | 0.20.3 | Excel 解析 | Apache-2.0 |
 | [PDF.js](https://github.com/mozilla/pdf.js) | 5.7.284 | PDF 渲染 | Apache-2.0，附带资源另有许可 |
 | [pptx-preview](https://github.com/501351981/pptx-preview) | 1.0.7 | PowerPoint 预览 | 见下方上游特别说明 |
