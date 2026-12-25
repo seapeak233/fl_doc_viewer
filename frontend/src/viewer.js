@@ -3,6 +3,12 @@ export const bar = document.getElementById('bar')
 export const emit = (type, data = {}) =>
   window.flutter_inappwebview.callHandler('flDocEvent', { type, data })
 
+export async function requestPassword(retry) {
+  const password = await window.flutter_inappwebview.callHandler('flDocPassword', retry)
+  if (!password) throw new Error('已取消输入')
+  return password
+}
+
 function fail(error) {
   emit('error', { code: 'render', message: String(error?.message || error).slice(0, 300) })
 }
@@ -30,7 +36,11 @@ export function install(render) {
       if (offset !== bytes.length) return false
       const data = bytes
       bytes = null
-      Promise.resolve().then(() => render(data)).then(info => emit('rendered', info)).catch(fail)
+      Promise.resolve()
+        .then(() => window.openOfficeBytes ? window.openOfficeBytes(data, requestPassword) : data)
+        .then(render)
+        .then(info => emit('rendered', info))
+        .catch(fail)
       return true
     }
   }
@@ -60,4 +70,13 @@ export async function paginate(count, draw) {
   }
   await show(1)
   return { pageCount: count }
+}
+
+// 仅在版面绘制失败且仍能提取正文时使用。明确告知宿主排版已丢失。
+export function showText(text, page) {
+  const article = document.createElement('article')
+  article.className = 'plain-text'
+  article.textContent = text
+  content.replaceChildren(article)
+  emit('fallback', { mode: 'text', page })
 }

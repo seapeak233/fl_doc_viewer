@@ -20,11 +20,19 @@ class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
   static const samples = [
-    ('pdf', '本地阅读指南', Color(0xffc33c37)),
-    ('docx', '徒步装备清单', Color(0xff2861b2)),
-    ('xlsx', '出行预算', Color(0xff167552)),
-    ('pptx', '周末徒步计划', Color(0xffc05923)),
-    ('md', '格式与链接示例', Color(0xff4c5870)),
+    ('sample.pdf', '本地阅读指南', Color(0xffc33c37)),
+    ('sample.docx', '徒步装备清单', Color(0xff2861b2)),
+    ('sample.xlsx', '出行预算', Color(0xff167552)),
+    ('sample.pptx', '周末徒步计划', Color(0xffc05923)),
+    ('sample.md', '格式与链接示例', Color(0xff4c5870)),
+    ('sample.doc', '旧版 Word', Color(0xff2861b2)),
+    ('sample.ppt', '旧版 PowerPoint', Color(0xffc05923)),
+    ('symbols.pdf', '数学符号与公式', Color(0xffc33c37)),
+    ('symbols.docx', '数学符号与公式', Color(0xff2861b2)),
+    ('protected.pdf', '密码示例 · demo123', Color(0xffc33c37)),
+    ('protected.docx', '密码示例 · demo123', Color(0xff2861b2)),
+    ('protected.xlsx', '密码示例 · demo123', Color(0xff167552)),
+    ('protected.pptx', '密码示例 · demo123', Color(0xffc05923)),
   ];
 
   Future<void> _open(BuildContext context, {String? sample}) async {
@@ -32,7 +40,7 @@ class HomePage extends StatelessWidget {
     final String? path;
     try {
       if (sample != null) {
-        name = 'sample.$sample';
+        name = sample;
         final bytes = await rootBundle.load('samples/$name');
         final file = File('${Directory.systemTemp.path}/fl_doc_viewer_$name');
         await file.writeAsBytes(Uint8List.sublistView(bytes));
@@ -135,7 +143,7 @@ class HomePage extends StatelessWidget {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            ext.toUpperCase(),
+                            ext.split('.').last.toUpperCase(),
                             style: TextStyle(
                               fontSize: 12,
                               color: color,

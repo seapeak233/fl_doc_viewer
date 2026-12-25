@@ -51,6 +51,7 @@ export function notices(packages) {
     }
     section(name + ' ' + pkg.version, license)
   }
+  section('xlsx-populate (attribution by officecrypto-tool)', readFileSync('xlsx-populate.LICENSE', 'utf8'))
   section('Apache ECharts / d3', read('echarts/licenses/LICENSE-d3'))
   for (const dir of ['cmaps', 'standard_fonts', 'wasm']) {
     const path = 'pdfjs-dist/' + dir + '/'

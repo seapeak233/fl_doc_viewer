@@ -9,14 +9,16 @@ Matcher errorCode(String code) =>
     throwsA(isA<DocEvent>().having((e) => e.data['code'], 'code', code));
 
 void main() {
-  test('识别展示名和扩展名，不猜测历史 Office 格式', () {
+  test('识别展示名和扩展名，区分新旧 Office 格式', () {
     expect(DocType.detect('报告.PdF'), DocType.pdf);
     expect(DocType.detect('/tmp/a.b.docx'), DocType.docx);
     expect(DocType.detect('PPTX'), DocType.pptx);
     expect(DocType.detect('xls'), DocType.excel);
     expect(DocType.detect('.XLSX'), DocType.excel);
     expect(DocType.detect('README.MARKDOWN'), DocType.markdown);
-    for (final name in ['a.doc', 'slides.ppt', 'cache', 'a.pdf.exe']) {
+    expect(DocType.detect('a.DOC'), DocType.doc);
+    expect(DocType.detect('slides.ppt'), DocType.ppt);
+    for (final name in ['a.docm', 'slides.pptm', 'cache', 'a.pdf.exe']) {
       expect(DocType.detect(name), isNull);
     }
   });

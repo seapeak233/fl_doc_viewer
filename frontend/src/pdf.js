@@ -1,6 +1,6 @@
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { getDocument, PasswordResponses } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { WorkerMessageHandler } from 'pdfjs-dist/legacy/build/pdf.worker.mjs'
-import { content, install, paginate } from './viewer.js'
+import { content, install, paginate, requestPassword, showText } from './viewer.js'
 
 // 使用 PDF.js 内置的同线程回退，避免 WebView 从 URL 启动模块 worker。
 globalThis.pdfjsWorker = { WorkerMessageHandler }
@@ -14,12 +14,15 @@ class LocalAssets {
 }
 
 install(async bytes => {
-  const pdf = await getDocument({
+  const task = getDocument({
     data: bytes, BinaryDataFactory: LocalAssets, useWorkerFetch: false,
     isEvalSupported: false, enableXfa: false, cMapPacked: true
-  }).promise
+  })
+  task.onPassword = (update, reason) => {
+    requestPassword(reason === PasswordResponses.INCORRECT_PASSWORD).then(update, update)
+  }
+  const pdf = await task.promise
   const canvas = document.createElement('canvas')
-  content.append(canvas)
   return paginate(pdf.numPages, async number => {
     const page = await pdf.getPage(number)
     const { width, height } = page.getViewport({ scale: 1 })
@@ -28,7 +31,16 @@ install(async bytes => {
     const viewport = page.getViewport({ scale })
     canvas.width = Math.ceil(viewport.width)
     canvas.height = Math.ceil(viewport.height)
-    await page.render({ canvas, viewport }).promise
-    page.cleanup()
+    try {
+      content.replaceChildren(canvas)
+      await page.render({ canvas, viewport }).promise
+    } catch (error) {
+      const { items } = await page.getTextContent()
+      const text = items.map(item => (item.str || '') + (item.hasEOL ? '\n' : '')).join('').trim()
+      if (!text) throw error
+      showText(text, number)
+    } finally {
+      page.cleanup()
+    }
   })
 })

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'document.dart';
+import 'password_prompt.dart';
 
 const _assets = 'packages/fl_doc_viewer/assets/';
 String _inflate(Uint8List data) => utf8.decode(gzip.decode(data));
@@ -61,6 +62,8 @@ class _Session extends StatefulWidget {
 class _SessionState extends State<_Session> {
   DocEvent? _error;
   Timer? _timer;
+  Completer<String?>? _password;
+  bool _retry = false;
   String? _html;
   late int _length;
   bool _started = false;
@@ -76,6 +79,7 @@ class _SessionState extends State<_Session> {
   @override
   void dispose() {
     _timer?.cancel();
+    _password?.complete(null);
     super.dispose();
   }
 
@@ -83,6 +87,8 @@ class _SessionState extends State<_Session> {
     if (!_active) return;
     if (event.type == 'error' || event.type == 'rendered') {
       _timer?.cancel();
+      _password?.complete(null);
+      _password = null;
       setState(() {
         if (event.type == 'error') {
           _error = event;
@@ -114,7 +120,42 @@ class _SessionState extends State<_Session> {
     }
   }
 
+  Future<String?> _requestPassword(
+    JavaScriptHandlerFunctionData request,
+  ) async {
+    if (!_active ||
+        _rendered ||
+        _password != null ||
+        !request.isMainFrame ||
+        request.args.length != 1 ||
+        request.args.first is! bool) {
+      return null;
+    }
+    _timer?.cancel();
+    final pending = Completer<String?>();
+    setState(() {
+      _retry = request.args.first as bool;
+      _password = pending;
+    });
+    _event(DocEvent('passwordRequired', {'retry': _retry}));
+    return pending.future;
+  }
+
+  void _submit(String password) {
+    final pending = _password;
+    if (pending == null || !_active) return;
+    setState(() => _password = null);
+    _timer = Timer(widget.options.timeout, () => _fail('timeout'));
+    pending.complete(password);
+  }
+
   void _register(InAppWebViewController controller) {
+    if (widget.format != DocType.markdown) {
+      controller.addJavaScriptHandler(
+        handlerName: 'flDocPassword',
+        callback: _requestPassword,
+      );
+    }
     controller.addJavaScriptHandler(
       handlerName: 'flDocEvent',
       callback: (JavaScriptHandlerFunctionData request) {
@@ -145,14 +186,17 @@ class _SessionState extends State<_Session> {
     );
   }
 
+  Future<String> _script(String name) async {
+    final asset = await rootBundle.load('$_assets$name.js.gz');
+    return compute(_inflate, Uint8List.sublistView(asset));
+  }
+
   Future<void> _load(InAppWebViewController controller) async {
     if (_started || !_active) return;
     _started = true;
     try {
-      final asset = await rootBundle.load(
-        '$_assets${widget.format!.name}.js.gz',
-      );
-      final script = await compute(_inflate, Uint8List.sublistView(asset));
+      final format = widget.format!;
+      final script = await _script(format.name);
       if (!_active) return;
       final ready = await controller.evaluateJavascript(
         source: '$script\nwindow.flDoc.begin($_length)',
@@ -165,6 +209,24 @@ class _SessionState extends State<_Session> {
       final stream = File(widget.options.path).openRead(0, _length);
       await for (final bytes in stream) {
         if (!_active) return;
+        // 旧版 Office 和受密码保护的 OOXML 使用 OLE 容器。
+        if (sent == 0 &&
+            bytes.length >= 4 &&
+            const {
+              DocType.doc,
+              DocType.docx,
+              DocType.excel,
+              DocType.pptx,
+            }.contains(format) &&
+            bytes[0] == 0xd0 &&
+            bytes[1] == 0xcf &&
+            bytes[2] == 0x11 &&
+            bytes[3] == 0xe0) {
+          final office = await _script('office');
+          if (!_active) return;
+          await controller.evaluateJavascript(source: office);
+          if (!_active) return;
+        }
         final ack = await controller.evaluateJavascript(
           source: 'window.flDoc.append("${base64Encode(bytes)}")',
         );
@@ -226,7 +288,13 @@ class _SessionState extends State<_Session> {
             },
             onWebContentProcessDidTerminate: (_) => _fail('engine'),
           ),
-        if (!_rendered)
+        if (_password != null)
+          PasswordPrompt(
+            key: ObjectKey(_password),
+            retry: _retry,
+            onSubmit: _submit,
+          )
+        else if (!_rendered)
           widget.options.loadingBuilder?.call(context) ??
               const ColoredBox(
                 color: Colors.white,

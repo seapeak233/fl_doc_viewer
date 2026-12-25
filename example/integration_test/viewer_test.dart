@@ -17,16 +17,25 @@ void main() {
     for (final name in [
       'demo.md',
       'broken.pdf',
+      'sample.doc',
+      'sample.ppt',
+      'symbols.docx',
+      'symbols.pdf',
+      'protected.pdf',
+      'protected.docx',
+      'protected.pptx',
+      'protected.xlsx',
       'sample.docx',
       'sample.xlsx',
       'sample.pptx',
       'sample.pdf',
     ]) {
-      if (name.startsWith('sample.')) {
+      if (name != 'demo.md' && name != 'broken.pdf') {
         final bytes = await rootBundle.load('samples/$name');
         await cache.writeAsBytes(Uint8List.sublistView(bytes));
       }
       final events = <DocEvent>[];
+      debugPrint(name);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -41,11 +50,46 @@ void main() {
           ),
         ),
       );
-      for (var i = 0; i < 200; i++) {
+      var prompts = 0;
+      for (var i = 0; i < 300; i++) {
         await tester.pump(const Duration(milliseconds: 100));
+        if (find.byType(TextField).evaluate().isNotEmpty) {
+          expect(name.startsWith('protected.'), isTrue);
+          expect(
+            tester.widget<TextField>(find.byType(TextField)).obscureText,
+            isTrue,
+          );
+          expect(
+            find.text('密码错误，请重新输入'),
+            prompts == 0 ? findsNothing : findsOneWidget,
+          );
+          expect(prompts, lessThan(2));
+          await tester.enterText(
+            find.byType(TextField),
+            prompts++ == 0 ? 'wrong' : 'demo123',
+          );
+          await tester.pump();
+          await tester.tap(find.text('确认'));
+          await tester.pump();
+        }
         if (events.any((e) => e.type == 'rendered' || e.type == 'error')) break;
       }
+      expect(events, isNotEmpty);
       expect(events.first.type, 'ready');
+      expect(events.any((event) => event.type == 'fallback'), isFalse);
+      if (name.startsWith('protected.')) {
+        expect(prompts, 2);
+        expect(
+          events
+              .where((e) => e.type == 'passwordRequired')
+              .map((e) => e.data['retry']),
+          [false, true],
+        );
+        expect(
+          events.map((e) => e.data).toString(),
+          isNot(contains('demo123')),
+        );
+      }
       final progress = events.where((e) => e.type == 'progress');
       expect(progress.last.data['loaded'], cache.lengthSync());
       if (name == 'broken.pdf') {

@@ -7,3 +7,5 @@
 *.ttf binary
 *.wasm binary
 *.gz binary
+*.doc binary
+*.ppt binary

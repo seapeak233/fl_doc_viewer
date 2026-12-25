@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx'
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_EXECUTABLE })
 const asset = name => readFileSync('../assets/' + name)
-async function open(name, bytes, expected = 'rendered') {
+async function open(name, bytes, expected = 'rendered', protectedFile = false, simulateFailure = false) {
   const page = await browser.newPage({ viewport: { width: 390, height: 720 } })
   page.on('pageerror', error => console.error(error))
   page.on('console', msg => { if (msg.type() === 'error') console.error(msg.text()) })
@@ -22,12 +22,28 @@ async function open(name, bytes, expected = 'rendered') {
   await page.setContent(asset('shell.html').toString())
   await page.evaluate(() => {
     window.events = []
+    window.prompts = []
     window.flutter_inappwebview = {
       callHandler: async (key, value) => key === 'flDocEvent'
-        ? events.push(value) : loadPdfAsset(value)
+        ? events.push(value)
+        : key === 'flDocPassword' ? (prompts.push(value), value ? 'demo123' : 'wrong')
+          : loadPdfAsset(value)
     }
   })
+  if (simulateFailure) {
+    await page.evaluate(() => {
+      const create = document.createElementNS.bind(document)
+      document.createElementNS = (namespace, ...args) => {
+        if (namespace.includes('MathML')) throw new Error('MathML unavailable')
+        return create(namespace, ...args)
+      }
+      HTMLCanvasElement.prototype.getContext = () => { throw new Error('Canvas unavailable') }
+    })
+  }
   await page.evaluate(gunzipSync(asset(name + '.js.gz')).toString())
+  if (name !== 'ppt' && bytes.readUInt32BE() === 0xd0cf11e0) {
+    await page.evaluate(gunzipSync(asset('office.js.gz')).toString())
+  }
   assert(await page.evaluate(size => flDoc.begin(size), bytes.length))
   for (let start = 0; start < bytes.length; start += 196608) {
     const chunk = bytes.subarray(start, start + 196608)
@@ -38,10 +54,19 @@ async function open(name, bytes, expected = 'rendered') {
   const events = await page.evaluate(() => window.events)
   console.log(name, events)
   assert.equal(events.at(-1).type, expected)
+  assert.deepEqual(await page.evaluate(() => prompts), protectedFile ? [false, true] : [])
   assert.deepEqual(requests, [])
-  if (events.at(-1).data.pageCount > 1) {
-    await page.locator('#bar button').last().click()
-    await page.waitForFunction(() => events.at(-1).data.page === 2)
+  if (simulateFailure) {
+    assert(events.some(e => e.type === 'fallback'))
+    assert.match(await page.locator('.plain-text').innerText(), /根号/)
+  } else {
+    assert(!events.some(e => e.type === 'fallback'))
+  }
+  if (name === 'pdf' || name === 'ppt' || name === 'pptx') {
+    for (let n = 2; n <= events.at(-1).data.pageCount; n++) {
+      await page.locator('#bar button').last().click()
+      await page.waitForFunction(index => events.at(-1).data.page === index, n)
+    }
   }
   return page
 }
@@ -64,13 +89,25 @@ try {
     assert.equal(await page.locator('td').last().innerText(), '<b>text</b>')
   }
   await open('pdf', Buffer.from('invalid'), 'error')
+  for (const ext of ['docx', 'pdf']) {
+    const sample = readFileSync('../example/samples/symbols.' + ext)
+    const page = await open(ext, sample)
+    if (ext === 'docx') {
+      const text = await page.locator('#content').textContent()
+      for (const symbol of '²³√∛∜−π∠∑≠≥×∫') assert(text.includes(symbol), symbol)
+      for (const tag of ['msqrt','mroot','mfrac','msup']) assert(await page.locator(tag).count(), tag)
+    }
+    if (process.env.PREVIEW_DIR) await page.screenshot({ path: process.env.PREVIEW_DIR + '/math-' + ext + '.png' })
+    await open(ext, sample, 'rendered', false, true)
+  }
   const paths = process.argv.slice(2)
   if (!paths.length) {
-    for (const ext of ['docx', 'pdf', 'pptx', 'xlsx', 'md']) paths.push('../example/samples/sample.' + ext)
+    for (const ext of ['doc', 'ppt', 'docx', 'pdf', 'pptx', 'xlsx', 'md']) paths.push('../example/samples/sample.' + ext)
   }
+  for (const ext of ['pdf', 'docx', 'pptx', 'xlsx']) paths.push('../example/samples/protected.' + ext)
   for (const path of paths) {
     const ext = path.split('.').pop()
-    const page = await open(({ md: 'markdown', xls: 'excel', xlsx: 'excel' })[ext] || ext, readFileSync(path))
+    const page = await open(({ md: 'markdown', xls: 'excel', xlsx: 'excel' })[ext] || ext, readFileSync(path), 'rendered', path.includes('/protected.'))
     if (process.env.PREVIEW_DIR) await page.screenshot({ path: process.env.PREVIEW_DIR + '/' + ext + '.png' })
   }
 } finally {

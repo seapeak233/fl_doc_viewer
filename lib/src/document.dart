@@ -3,7 +3,9 @@ import 'dart:io';
 /// 支持的本地文档类型。
 enum DocType {
   pdf(['pdf']),
+  doc(['doc']),
   docx(['docx']),
+  ppt(['ppt']),
   pptx(['pptx']),
   excel(['xlsx', 'xls']),
   markdown(['md', 'markdown']);
