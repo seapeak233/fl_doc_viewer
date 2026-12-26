@@ -5,15 +5,15 @@ let book, names
 handle(({ bytes, index, page }) => {
   if (bytes) {
     const signature = new DataView(bytes.buffer).getUint32(0)
-    if (signature !== 0x504b0304 && signature !== 0xd0cf11e0) throw new Error('无效的工作簿')
+    if (signature !== 0x504b0304 && signature !== 0xd0cf11e0) throw new Error('Invalid workbook')
     book = read(bytes, { type: 'array', cellHTML: false, cellFormula: false })
     names = book.SheetNames.filter((_, i) => !book.Workbook?.Sheets?.[i]?.Hidden)
-    if (!names.length) throw new Error('没有可见工作表')
+    if (!names.length) throw new Error('No visible worksheets')
   }
   const sheet = book.Sheets[names[index]]
   const { s, e } = utils.decode_range(sheet['!ref'] || 'A1')
   if (s.c < 0 || s.r < 0 || e.c < s.c || e.r < s.r || e.c >= 16384 || e.r >= 1048576) {
-    throw new Error('无效的工作表范围')
+    throw new Error('Invalid worksheet range')
   }
   const rows = Math.max(1, Math.min(100, Math.floor(8000 / (e.c - s.c + 1))))
   const pageCount = Math.ceil((e.r - s.r + 1) / rows)

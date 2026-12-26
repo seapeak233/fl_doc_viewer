@@ -4,7 +4,7 @@
 
 English · [中文文档](README_zh.md)
 
-Preview local PDFs, Office documents, Markdown and text files offline in Flutter on Android and iOS. Your app handles file selection, permissions, downloads and caching. Each `DocViewer` uses a dedicated WebView. The package includes the renderers, PDF character maps, symbol fonts and image decoders. Your app needs no CDN, local HTTP server or Node.js installation.
+Preview local PDFs, Office documents, RTF, Markdown and text files offline in Flutter on Android and iOS. Your app handles file selection, permissions, downloads and caching. Each `DocViewer` uses a dedicated WebView. The package includes the renderers, PDF character maps, symbol fonts and image decoders. Your app needs no CDN, local HTTP server or Node.js installation.
 
 <p>
   <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/home.png" width="29%" alt="Example">
@@ -91,12 +91,13 @@ Widget preview(String path, String name) => Scaffold(
 | Word | `doc`, `docx` | Fit to width with tables, images and DOCX math. Long documents render in sections and release offscreen content |
 | Excel | `xls`, `xlsx` | Switch visible sheets and page through stored values. Up to 100 rows per page, fewer on wide sheets. Cells are built in batches |
 | PowerPoint | `ppt`, `pptx` | Scroll vertically through slides. Only nearby slides are mounted |
+| Rich Text Format | `rtf` | Local rtf.js renderer for styled text, alignment, embedded images and HTTP(S) links. Common Windows code pages including GBK are decoded by the WebView. No remote imports or page navigation. Complex layouts and uncommon encodings may differ from the original. |
 | Text | `txt`, `log`, `csv`, `json`, `yaml`, `dart`, `srt` and more | Monospace defaults for source and configuration files. Use `DocType.text` to force plain text |
 | Markdown | `md`, `markdown`, `mdown`, `mkd`, `mkdn`, `mdx` | Tables, fenced code, links and inline bitmap images. Raw HTML and MDX execution are disabled. Remote images show their alt text |
 
 **Text and Markdown** are scanned in a background isolate before the first render. The index stores offsets for blocks up to 16 KiB. The reader prefers blank lines, then line breaks, and splits long lines at character boundaries. The WebView requests the current block and its neighbors and replaces distant content with placeholders. Encoding detection supports UTF-8, BOM-marked UTF-16 LE/BE and a GBK fallback. Detection can be ambiguous. Markdown is parsed per block in a local worker when available. Code fences carry over. Long tables, lists, images or reference links can break across blocks.
 
-**PDF and Office** files are transferred in acknowledged chunks from a background isolate. Parsers still need the complete file or document model. DOC and DOCX bodies with more than 256 top-level elements render in groups of 32. Page numbers refer to reading groups for these documents. Shorter Word files use page breaks and estimated pagination. Legacy DOC files, large tables, complex sections and image-heavy documents can still require substantial memory. `maxBytes` limits input bytes only. Layout, page numbers, charts and fonts can differ from desktop apps. Editing, formula recalculation and slide animations are outside the scope of this reader.
+**PDF, Office and RTF** files are transferred in acknowledged chunks from a background isolate. Parsers still need the complete file or document model. DOC and DOCX bodies with more than 256 top-level elements render in groups of 32. Page numbers refer to reading groups for these documents. Shorter Word files use page breaks and estimated pagination. Legacy DOC files, large tables, complex sections and image-heavy documents can still require substantial memory. `maxBytes` limits input bytes only. Layout, page numbers, charts and fonts can differ from desktop apps. Editing, formula recalculation and slide animations are outside the scope of this reader.
 
 ## Controls
 
@@ -145,9 +146,30 @@ Bind one controller per viewer. Listen to `isReady` and the properties below. Ea
 | --- | --- |
 | `page`, `pageCount` | `goToPage(3)`, `previousPage()`, `nextPage()`. Pages start at 1, or 0 when unavailable. Text and Markdown use block numbers |
 | `sheets`, `sheetIndex` | `selectSheet(0)` opens the first page of the first visible sheet. The index is -1 without a sheet |
-| `fontSize` | `setFontSize(20)` calls `window.flDoc.setFontSize(20)`. Accepts 8–72 CSS pixels for text and Markdown. Other formats report a null size |
+| `fontSize` | `setFontSize(20)` calls `window.flDoc.setFontSize(20)`. Accepts 8–72 CSS pixels for text, Markdown and RTF. Other formats report a null size |
 
 Use `textStyle` to set the initial font size, WebView font family, line height and color. For example, use `textStyle: const TextStyle(fontSize: 18, height: 1.6)`.
+
+Match the app theme with `readerColors`. Markdown headings scale with body text. Inline and fenced code have separate styles, and wide tables scroll horizontally. The reader applies colors and `textStyle` at load time. Change the key to reload on a theme change.
+
+```dart
+Widget themedReader(BuildContext context, String path) {
+  final colors = Theme.of(context).colorScheme;
+  return DocViewer(
+    key: ValueKey(colors),
+    path: path,
+    textStyle: TextStyle(color: colors.onSurface, fontSize: 15, height: 1.65),
+    readerColors: DocReaderColors(
+      background: colors.surface,
+      blockBackground: colors.surfaceContainer,
+      border: colors.outlineVariant,
+      secondaryText: colors.onSurfaceVariant,
+      link: colors.primary,
+      inlineCode: colors.tertiary,
+    ),
+  );
+}
+```
 
 ## Optional WebView warm-up
 
@@ -197,6 +219,8 @@ Extend [DocWebView](lib/src/web_view.dart) and pass its constructor as `webViewA
 | `fallback` | DOCX or a PDF page switched to text. Includes `mode` and optional `page`. Images, equations and layout may be lost |
 | `error` | `code` and optional `message` |
 
+The password field, confirmation button, retry message and preview error follow the Flutter app locale without an extra delegate. Built-in translations cover Simplified and Traditional Chinese, English, Japanese, Korean, French, German, Spanish, Portuguese and Russian. Other locales fall back to English. Set `labels: DocViewerLabels.forLocale(const Locale("ja"))` to choose a language, or pass custom `DocViewerLabels`. An `errorBuilder` overrides the default error message.
+
 Error codes include `missingAdapter`, `invalidPath`, `unreadable`, `empty`, `tooLarge`, `unsupported`, `assets`, `engine`, `transfer`, `timeout` and `render`. The protected PDF, DOCX, XLSX and PPTX [samples](example/samples) use `demo123`. Legacy Office password support depends on the parser.
 
 ## Development and tests
@@ -225,6 +249,6 @@ CHROME_EXECUTABLE="/path/to/chrome-or-edge" npm test
 
 ## License and credits
 
-Project code is licensed under [Apache-2.0](LICENSE). The offline viewer was inspired by [AndroidDocViewer](https://github.com/seapeak233/AndroidDocViewer). The bundled [third-party notices](assets/THIRD_PARTY_NOTICES.txt) cover PDF.js, SheetJS, docx-preview, markdown-it and other components and resources. Read them with `rootBundle.loadString('packages/fl_doc_viewer/assets/THIRD_PARTY_NOTICES.txt')`.
+Project code is licensed under [Apache-2.0](LICENSE). The offline viewer was inspired by [AndroidDocViewer](https://github.com/seapeak233/AndroidDocViewer). The bundled [third-party notices](assets/THIRD_PARTY_NOTICES.txt) cover PDF.js, SheetJS, docx-preview, rtf.js, markdown-it and other components and resources. Read them with `rootBundle.loadString('packages/fl_doc_viewer/assets/THIRD_PARTY_NOTICES.txt')`.
 
 This package uses the [pptx-preview npm distribution](https://www.npmjs.com/package/pptx-preview/v/1.0.7). Its npm metadata lists ISC. The [upstream license](https://github.com/501351981/pptx-preview/blob/main/LICENSE) distinguishes npm package use from source redistribution. Retain upstream notices and confirm redistribution terms with the author if needed.

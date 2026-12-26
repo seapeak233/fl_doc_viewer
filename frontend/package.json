@@ -20,6 +20,7 @@
     "pdfjs-dist": "5.7.284",
     "pptx-preview": "1.0.7",
     "process": "0.11.10",
+    "rtf.js": "3.0.9",
     "stream-browserify": "3.0.0",
     "timers-browserify": "2.0.12",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"

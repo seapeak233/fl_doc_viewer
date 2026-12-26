@@ -1,3 +1,4 @@
+import { applyReaderStyle } from './reader-style.js'
 import { content, emit, fail, interceptLinks, nextFrame, request } from './viewer.js'
 import { track } from './pages.js'
 
@@ -12,14 +13,10 @@ export function installReader(createWorker) {
   }
 }
 
-async function render({ count, encoding, fontSize, family, color, height }, createWorker) {
+async function render({ count, encoding, fontSize, family, color, height, colors }, createWorker) {
   const worker = createWorker && await createWorker()
   content.className = worker ? 'reader article' : 'reader text'
-  const style = content.style
-  style.fontSize = fontSize + 'px'
-  if (family) style.fontFamily = family
-  if (color) style.color = color
-  if (height) style.lineHeight = height
+  const style = applyReaderStyle({fontSize, family, color, height, colors})
 
   const pages = []
   const fragment = document.createDocumentFragment()
@@ -46,7 +43,7 @@ async function render({ count, encoding, fontSize, family, color, height }, crea
 
   async function draw(index) {
     const text = await request('flDocTextBlock', index)
-    if (typeof text !== 'string') throw new Error('无法读取文本块')
+    if (typeof text !== 'string') throw new Error('Cannot read text block')
     if (Math.abs(current - index) > 1) return
     const html = worker && await worker.call({ text })
     if (Math.abs(current - index) > 1) return

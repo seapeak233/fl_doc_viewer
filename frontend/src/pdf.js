@@ -6,7 +6,7 @@ import { content, install, request, requestPassword, showText } from './viewer.j
 class LocalAssets {
   async fetch({ filename }) {
     const data = await request('flDocPdfAsset', filename)
-    if (!data) throw new Error('缺少 PDF 资源')
+    if (!data) throw new Error('Missing PDF asset')
     return Uint8Array.from(atob(data), char => char.charCodeAt(0))
   }
 }

@@ -36,7 +36,7 @@ for (const name of ['FoxitSymbol.pfb', 'FoxitDingbats.pfb', 'jbig2.wasm', 'openj
   assert.deepEqual(pdfFiles.get(name), readFileSync(pdfRoot + dir + name), name)
 }
 const browser = await chromium.launch({ executablePath: process.env.CHROME_EXECUTABLE })
-async function open(name, bytes, expected = 'rendered', protectedFile = false, simulateFailure = false, disableWorkers = false) {
+async function open(name, bytes, expected = 'rendered', protectedFile = false, simulateFailure = false, disableWorkers = false, readerStyle = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 720 } })
   const workers = []
   page.on('worker', worker => workers.push(worker.url()))
@@ -76,7 +76,7 @@ async function open(name, bytes, expected = 'rendered', protectedFile = false, s
   if (reader) {
     const blocks = Array.isArray(bytes) ? bytes : [bytes.toString()]
     await page.exposeFunction('readBlock', index => blocks[index])
-    assert(await page.evaluate(count => flDoc.begin({ count, fontSize: 16, encoding: 'utf-8' }), blocks.length))
+    assert(await page.evaluate(options => flDoc.begin(options), { count: blocks.length, fontSize: 16, encoding: 'utf-8', ...readerStyle }))
   }
   if (simulateFailure) {
     await page.evaluate(() => {
@@ -92,7 +92,7 @@ async function open(name, bytes, expected = 'rendered', protectedFile = false, s
     if (name !== 'ppt' && bytes.readUInt32BE() === 0xd0cf11e0) {
       await page.evaluate(gunzipSync(asset('office.js.gz')).toString())
     }
-    assert(await page.evaluate(size => flDoc.begin(size), bytes.length))
+    assert(await page.evaluate(([size, options]) => flDoc.begin(size, options), [bytes.length, readerStyle]))
     for (let start = 0; start < bytes.length; start += 196608) {
       const chunk = bytes.subarray(start, start + 196608)
       assert.equal(await page.evaluate(data => flDoc.append(data), chunk.toString('base64')), start + chunk.length)
@@ -140,12 +140,58 @@ async function open(name, bytes, expected = 'rendered', protectedFile = false, s
 }
 
 try {
+  const rich = await open('rtf', readFileSync('../example/samples/sample.rtf'), 'rendered', false, false, false, {
+    fontSize: 16, color: '#eeeeeeff', colors: { background: '#121212ff' }
+  })
+  const richText = await rich.locator('#content').innerText()
+  assert.match(richText, /中文 字体 \/ Café/)
+  const heading = rich.locator('span', { hasText: 'Weekend Walk' }).first()
+  assert.equal(await heading.evaluate(e => getComputedStyle(e).fontWeight), '700')
+  assert.equal(await heading.evaluate(e => getComputedStyle(e).fontSize), '24px')
+  assert.equal(await heading.evaluate(e => getComputedStyle(e).color), 'rgb(35, 101, 180)')
+  assert(await rich.evaluate(() => flDoc.setFontSize(20)))
+  assert.equal(await heading.evaluate(e => getComputedStyle(e).fontSize), '30px')
+  assert.equal(await rich.evaluate(() => flDoc.setFontSize(7)), false)
+  await rich.locator('a').click({ timeout: 2000 })
+  assert.equal(await rich.evaluate(() => events.at(-1).data.href), 'https://example.org/guide')
+  assert.equal(rich.url(), 'about:blank')
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
+  const picture = await open('rtf', Buffer.from('{\\rtf1\\ansi Test {\\pict\\pngblip ' + png.toString('hex') + '}}'))
+  assert.equal(await picture.locator('img').count(), 1)
+  await picture.locator('img').evaluate(e => e.decode())
+  const gbk = await open('rtf', Buffer.from(
+    "\uFEFF{\\rtf1\\ansi\\ansicpg936 \\'d6\\'d0\\'ce\\'c4" +
+    '{\\field{\\*\\fldinst HYPERLINK "file:///local"}{\\fldrslt local}}}'
+  ))
+  assert.match(await gbk.locator('#content').innerText(), /中文.*local/)
+  assert.equal(await gbk.locator('a').count(), 0)
+  await open('rtf', Buffer.from('invalid'), 'error')
   const md = await open('markdown', Buffer.from('# 标题\n<script>window.x=1</script>\n![alt](https://example.org/i.png) [link](https://example.org)'))
   assert.equal(await md.locator('h1').textContent(), '标题')
   assert.equal(await md.locator('script,img').count(), 0)
   await md.locator('a').click()
   assert.equal(await md.evaluate(() => events.at(-1).type), 'linkTap')
   assert.equal(md.url(), 'about:blank')
+  const styled = await open('markdown', Buffer.from([
+    '# 小标题', '', '> 引用', '', '行内码：\x60hello\x60', '', '    block', '',
+    '|季度明细|项目名称|累计支出|项目状态|', '|---|---|---|---|',
+    '|2026-12-01|' + '项目名称'.repeat(25) + '|1234567890|等待审批|'
+  ].join('\n')), 'rendered', false, false, false, {
+    color: '#eeeeeeff', height: 1.65,
+    colors: { background:'#121212ff', inline:'#ffe100ff', block:'#333333ff', secondary:'#aaaaaaff' }
+  })
+  const css = (selector, property) => styled.locator(selector).first().evaluate((e, p) => getComputedStyle(e)[p], property)
+  assert.equal(await css('#content', 'backgroundColor'), 'rgb(18, 18, 18)')
+  assert.equal(await css('p code', 'color'), 'rgb(255, 225, 0)')
+  assert.equal(await css('pre code', 'color'), 'rgb(238, 238, 238)')
+  assert.equal(await css('blockquote', 'color'), 'rgb(170, 170, 170)')
+  assert.equal(await css('h1', 'fontSize'), '21.28px')
+  assert(await styled.evaluate(() => flDoc.setFontSize(20)))
+  assert.equal(await css('h1', 'fontSize'), '26.6px')
+  assert(await styled.locator('#content').evaluate(e => e.scrollWidth === e.clientWidth))
+  assert(await styled.locator('.table-scroll').evaluate(e => e.scrollWidth > e.clientWidth))
+  assert(await styled.locator('td').nth(1).evaluate(e => e.offsetWidth <= innerWidth * .65 + 26))
+  await styled.close()
   for (const type of ['text', 'markdown']) {
     const blocks = Array.from({length: 640}, (_, i) => '# Block' + i + '\n\n' + 'a'.repeat(16360))
     const large = await open(type, blocks)

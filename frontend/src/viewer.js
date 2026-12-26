@@ -28,7 +28,7 @@ export const emit = (type, data = {}) =>
 
 export async function requestPassword(retry) {
   const password = await request('flDocPassword', retry)
-  if (!password) throw new Error('已取消输入')
+  if (!password) throw new Error('Password entry cancelled')
   return password
 }
 
@@ -47,10 +47,11 @@ export function interceptLinks() {
 }
 
 export function install(render) {
-  let bytes, offset = 0
+  let bytes, options, offset = 0
   interceptLinks()
   window.flDoc = {
-    begin(size) {
+    begin(size, config) {
+      options = config
       bytes = new Uint8Array(size)
       return true
     },
@@ -65,7 +66,7 @@ export function install(render) {
       bytes = null
       nextFrame()
         .then(() => window.openOfficeBytes ? window.openOfficeBytes(data, requestPassword) : data)
-        .then(render)
+        .then(data => render(data, options))
         .then(info => emit('rendered', info))
         .catch(fail)
       return true

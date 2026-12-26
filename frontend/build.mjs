@@ -12,6 +12,13 @@ async function bundle(name) {
     entryPoints: ['src/' + name + '.js'],
     bundle: true, minify: true, target: ['chrome100', 'safari16'],
     format: 'iife', write: false, metafile: true, legalComments: 'inline',
+    // 用上游 TypeScript 源码打包，保留矢量图渲染，用 WebView 解码常见代码页。
+    ...(name === 'rtf' && {
+      alias: {
+        EMFJS: 'rtf.js/src/emfjs/index.ts', WMFJS: 'rtf.js/src/wmfjs/index.ts',
+        codepage: './src/rtf-codepage.js'
+      }
+    }),
     ...(name === 'office-worker' && {
       inject: ['src/browser-globals.js'],
       alias: { crypto: './src/browser-crypto.js', stream: 'stream-browserify', timers: 'timers-browserify' }
@@ -28,7 +35,7 @@ async function bundle(name) {
   return result.outputFiles[0].text
 }
 
-for (const name of ['text', 'markdown', 'docx', 'pptx', 'excel', 'pdf', 'doc', 'ppt', 'office']) {
+for (const name of ['text', 'markdown', 'rtf', 'docx', 'pptx', 'excel', 'pdf', 'doc', 'ppt', 'office']) {
   let source = await bundle(name)
   if (['pdf', 'excel', 'office', 'doc', 'markdown'].includes(name)) {
     // Worker 脚本和入口一起分发。保留函数形式，禁用 Worker 时可在原页面运行。

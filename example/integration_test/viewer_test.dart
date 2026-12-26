@@ -67,6 +67,7 @@ void testAdapter(DocWebViewAdapter adapter) {
       'broken.pdf',
       'large.txt',
       'sample.txt',
+      'sample.rtf',
       'sample.doc',
       'sample.ppt',
       'symbols.docx',
@@ -102,6 +103,14 @@ void testAdapter(DocWebViewAdapter adapter) {
               webViewAdapter: adapter,
               preloader: preloader,
               fileName: name,
+              readerColors: const DocReaderColors(
+                background: Color(0xff202124),
+                inlineCode: Color(0xffe29501),
+              ),
+              textStyle: const TextStyle(
+                color: Color(0xfff5f5f5),
+                height: 1.65,
+              ),
               onEvent: (event) {
                 events.add(event);
                 debugPrint('${event.type} ${event.data}');
@@ -120,7 +129,7 @@ void testAdapter(DocWebViewAdapter adapter) {
             isTrue,
           );
           expect(
-            find.text('密码错误，请重新输入'),
+            find.text('Incorrect password. Try again.'),
             prompts == 0 ? findsNothing : findsOneWidget,
           );
           expect(prompts, lessThan(2));
@@ -129,7 +138,7 @@ void testAdapter(DocWebViewAdapter adapter) {
             prompts++ == 0 ? 'wrong' : 'demo123',
           );
           await tester.pump();
-          await tester.tap(find.text('确认'));
+          await tester.tap(find.text('Confirm'));
           await tester.pump();
         }
         if (events.any((e) => e.type == 'rendered' || e.type == 'error')) break;
@@ -157,14 +166,19 @@ void testAdapter(DocWebViewAdapter adapter) {
       } else {
         expect(events.last.type, 'rendered');
         expect(controller.isReady, isTrue);
-        if (name.endsWith('.txt') || name.endsWith('.md')) {
+        if (name.endsWith('.txt') ||
+            name.endsWith('.md') ||
+            name.endsWith('.rtf')) {
           expect(controller.fontSize, 16);
           expect(await controller.setFontSize(22), isTrue);
           for (var i = 0; i < 50 && controller.fontSize != 22; i++) {
             await tester.pump(const Duration(milliseconds: 100));
           }
           expect(controller.fontSize, 22);
-          expect(controller.pageCount, greaterThanOrEqualTo(1));
+          expect(
+            controller.pageCount,
+            name.endsWith('.rtf') ? equals(0) : greaterThanOrEqualTo(1),
+          );
           expect(controller.sheets, isEmpty);
           if (name == 'large.txt') {
             expect(controller.pageCount, 640);

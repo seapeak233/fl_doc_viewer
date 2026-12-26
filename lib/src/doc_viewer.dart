@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'document.dart';
+import 'labels.dart';
 import 'password_prompt.dart';
 import 'pdf_assets.dart';
 import 'reader.dart';
@@ -19,8 +20,46 @@ part 'web_view.dart';
 const _assets = 'packages/fl_doc_viewer/assets/';
 String _inflate(Uint8List data) => utf8.decode(gzip.decode(data));
 
+/// 文本、Markdown 和 RTF 的阅读配色。正文颜色由 [DocViewer.textStyle] 指定。
+@immutable
+class DocReaderColors {
+  const DocReaderColors({
+    this.background,
+    this.blockBackground,
+    this.border,
+    this.secondaryText,
+    this.link,
+    this.inlineCode,
+  });
+
+  final Color? background;
+  final Color? blockBackground;
+  final Color? border;
+  final Color? secondaryText;
+  final Color? link;
+  final Color? inlineCode;
+
+  Map<String, String> _css() => {
+    if (background != null) 'background': _cssColor(background!),
+    if (blockBackground != null) 'block': _cssColor(blockBackground!),
+    if (border != null) 'border': _cssColor(border!),
+    if (secondaryText != null) 'secondary': _cssColor(secondaryText!),
+    if (link != null) 'link': _cssColor(link!),
+    if (inlineCode != null) 'inline': _cssColor(inlineCode!),
+  };
+}
+
+String _cssColor(Color color) {
+  final argb = color.toARGB32();
+  final rgba = ((argb << 8) | (argb >> 24)) & 0xffffffff;
+  return '#${rgba.toRadixString(16).padLeft(8, '0')}';
+}
+
 /// 本地只读预览。每个文件使用独立 WebView。父组件需要提供有限宽高。
 class DocViewer extends StatelessWidget {
+  /// 默认输入大小上限，宿主可在下载前复用此值。
+  static const int defaultMaxBytes = 32 * 1024 * 1024;
+
   static DocWebViewAdapter? _defaultAdapter;
 
   /// 可在 runApp 前指定默认适配器。显式传给组件的适配器优先。
@@ -36,11 +75,13 @@ class DocViewer extends StatelessWidget {
     this.onEvent,
     this.controller,
     this.textStyle,
+    this.readerColors,
+    this.labels,
     this.webViewAdapter,
     this.preloader,
     this.loadingBuilder,
     this.errorBuilder,
-    this.maxBytes = 32 * 1024 * 1024,
+    this.maxBytes = defaultMaxBytes,
     this.timeout = const Duration(seconds: 60),
   }) : assert(maxBytes > 0);
 
@@ -51,8 +92,14 @@ class DocViewer extends StatelessWidget {
   final ValueChanged<DocEvent>? onEvent;
   final DocViewerController? controller;
 
-  /// 文本和 Markdown 初始字号、字体族、颜色和行高。
+  /// 文本、Markdown 和 RTF 初始字号、字体族、颜色和行高。
   final TextStyle? textStyle;
+
+  /// 初始阅读配色，仅作用于文本、Markdown 与 RTF。
+  final DocReaderColors? readerColors;
+
+  /// 覆盖内置密码框与预览失败提示。省略时跟随 [DocViewerLabels.of]。
+  final DocViewerLabels? labels;
 
   /// 优先使用此适配器，其次使用预热器的适配器，最后使用全局配置。
   final DocWebViewAdapter? webViewAdapter;
@@ -288,6 +335,19 @@ class _SessionState extends State<_Session> {
     return compute(_inflate, Uint8List.sublistView(asset));
   }
 
+  Map<String, Object?> _readerStyle({bool plain = true}) {
+    final options = widget.options;
+    final style = options.textStyle;
+    final color = style?.color;
+    return {
+      'fontSize': (style?.fontSize ?? (plain ? 16.0 : 14.0)).clamp(8, 72),
+      'family': style?.fontFamily ?? (plain ? null : 'monospace'),
+      'height': style?.height,
+      if (color != null) 'color': _cssColor(color),
+      if (options.readerColors != null) 'colors': options.readerColors!._css(),
+    };
+  }
+
   Future<void> _loadReader(
     DocJavaScriptEvaluator evaluate,
     String script,
@@ -320,17 +380,10 @@ class _SessionState extends State<_Session> {
           'adoc',
           'org',
         }.contains(ext);
-    final style = options.textStyle;
-    final color = style?.color?.toARGB32();
     final config = jsonEncode({
       'count': index.blocks.length,
       'encoding': index.encoding,
-      'fontSize': (style?.fontSize ?? (plain ? 16.0 : 14.0)).clamp(8, 72),
-      'family': style?.fontFamily ?? (plain ? null : 'monospace'),
-      'height': style?.height,
-      if (color != null)
-        'color':
-            '#${((color << 8 | color >> 24) & 0xffffffff).toRadixString(16).padLeft(8, '0')}',
+      ..._readerStyle(plain: plain),
     });
     final accepted = await evaluate('$script\nwindow.flDoc.begin($config)');
     if (accepted != true) _fail('engine');
@@ -345,7 +398,12 @@ class _SessionState extends State<_Session> {
         await _loadReader(evaluate, script);
         return;
       }
-      final ready = await evaluate('$script\nwindow.flDoc.begin($_length)');
+      final config = format == DocType.rtf
+          ? ',${jsonEncode(_readerStyle())}'
+          : '';
+      final ready = await evaluate(
+        '$script\nwindow.flDoc.begin($_length$config)',
+      );
       if (!_active) return;
       if (ready != true) return _fail('engine');
       _event(const DocEvent('ready'));
@@ -389,7 +447,13 @@ class _SessionState extends State<_Session> {
   Widget build(BuildContext context) {
     if (_error case final error?) {
       return widget.options.errorBuilder?.call(context, error) ??
-          const Center(child: Text('无法预览此文档'));
+          Center(
+            child: Text(
+              (widget.options.labels ?? DocViewerLabels.of(context))
+                  .previewFailed,
+              textAlign: TextAlign.center,
+            ),
+          );
     }
     return Stack(
       fit: StackFit.expand,
@@ -399,6 +463,7 @@ class _SessionState extends State<_Session> {
           PasswordPrompt(
             key: ObjectKey(_password),
             retry: _retry,
+            labels: widget.options.labels ?? DocViewerLabels.of(context),
             onSubmit: _submit,
           )
         else if (!_rendered)

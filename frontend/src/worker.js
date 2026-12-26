@@ -41,7 +41,7 @@ export async function processor() {
     call(data) {
       return new Promise((resolve, reject) => {
         worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.value)
-        worker.onerror = () => reject(new Error('文档处理失败'))
+        worker.onerror = () => reject(new Error('Document processing failed'))
         worker.postMessage(data, data.bytes ? [data.bytes.buffer] : [])
       })
     },

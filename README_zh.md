@@ -4,7 +4,7 @@
 
 [English](README.md) · 中文
 
-在 Flutter 的 Android 和 iOS 应用中离线预览本地 PDF、Office、Markdown 和文本文件。应用负责选择文件、下载、权限和缓存。所有格式共用同一个 `DocViewer` 入口，每份文档独占一个 WebView。渲染脚本、PDF 字符映射、符号字体和解码器随包提供，无需 CDN、本地 HTTP 服务或 Node.js。
+在 Flutter 的 Android 和 iOS 应用中离线预览本地 PDF、Office、RTF、Markdown 和文本文件。应用负责选择文件、下载、权限和缓存。所有格式共用同一个 `DocViewer` 入口，每份文档独占一个 WebView。渲染脚本、PDF 字符映射、符号字体和解码器随包提供，无需 CDN、本地 HTTP 服务或 Node.js。
 
 <p>
   <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/home.png" width="29%" alt="Example">
@@ -91,12 +91,13 @@ Widget preview(String path, String name) => Scaffold(
 | Word | `doc`、`docx` | 按宽度适配，支持表格、图片和 DOCX 公式。长文档分段渲染并回收离屏内容 |
 | Excel | `xls`、`xlsx` | 切换可见工作表，每页最多 100 行，列多时减少行数，分批创建单元格。仅展示已保存的值 |
 | PowerPoint | `ppt`、`pptx` | 连续纵向滚动，仅挂载视口附近的幻灯片 |
+| 富文本 | `rtf` | rtf.js 离线渲染文字样式、对齐方式、内嵌图片和 HTTP(S) 链接，WebView 解码 GBK 等常用代码页。整篇滚动，不加载外部资源。复杂排版和少见编码可能存在差异 |
 | 文本 | `txt`、`log`、`csv`、`json`、`yaml`、`dart`、`srt` 等 | 原文显示，源码及配置默认等宽字体，可指定 `DocType.text` |
 | Markdown | `md`、`markdown`、`mdown`、`mkd`、`mkdn`、`mdx` | 表格、围栏代码块、链接和内嵌位图。关闭原始 HTML，不执行 MDX，外链图片显示替代文字 |
 
 **文本与 Markdown** 在后台 isolate 中按最多 16 KiB 一块扫描文件并建立字节索引，优先空行和换行，超长单行按字符边界拆分。首次显示前需扫描完整文件。WebView 只读取当前块及相邻块，滚远后清空正文，仅保留占位。支持 UTF-8、带 BOM 的 UTF-16 LE/BE 和 GBK 回退，自动识别可能有误。Markdown 优先在本地 Worker 中逐块解析，跨块延续代码围栏。超长表格、列表、图片或跨块引用可能断开。
 
-**PDF 和 Office** 通过后台 isolate 分块传输，每块等 WebView 确认后继续。解析器仍需完整文件或文档模型。DOC 和 DOCX 主体超过 256 个顶层元素时按每组 32 个元素渲染，长文档页码代表阅读分组。短文档按分页符和段落估算分页。旧版 DOC、超大表格、复杂分节和图片密集文档仍可能占用较多内存，`maxBytes` 只限制输入大小。排版、页码、图表和字体可能与桌面软件不同。只读预览不支持编辑、公式重算和幻灯片动画。
+**PDF、Office 和 RTF** 通过后台 isolate 分块传输，每块等 WebView 确认后继续。解析器仍需完整文件或文档模型。DOC 和 DOCX 主体超过 256 个顶层元素时按每组 32 个元素渲染，长文档页码代表阅读分组。短文档按分页符和段落估算分页。旧版 DOC、超大表格、复杂分节和图片密集文档仍可能占用较多内存，`maxBytes` 只限制输入大小。排版、页码、图表和字体可能与桌面软件不同。只读预览不支持编辑、公式重算和幻灯片动画。
 
 ## 操作栏与控制器
 
@@ -145,9 +146,30 @@ void dispose() {
 | --- | --- |
 | `page`、`pageCount` | `goToPage(3)`、`previousPage()`、`nextPage()`。从 1 开始，无分页时为 0。文本和 Markdown 页码代表分块 |
 | `sheets`、`sheetIndex` | `selectSheet(0)` 打开第一个可见工作表的第一页，无工作表时下标为 -1 |
-| `fontSize` | `setFontSize(20)` 调用 `window.flDoc.setFontSize(20)`，范围 8–72 CSS 像素，仅文本和 Markdown 有效，其他格式返回空字号 |
+| `fontSize` | `setFontSize(20)` 调用 `window.flDoc.setFontSize(20)`，范围 8–72 CSS 像素，仅文本、Markdown 和 RTF 有效，其他格式返回空字号 |
 
 `textStyle` 可配置初始字号、WebView 可用的字体族、行高和颜色。例如 `textStyle: const TextStyle(fontSize: 18, height: 1.6)`。
+
+用 `readerColors` 匹配应用的阅读配色。Markdown 的标题随正文字号缩放，行内代码和代码块分开着色，宽表格可单独横滑。配色和 `textStyle` 在加载时读取，切换主题时更新 `key`。
+
+```dart
+Widget themedReader(BuildContext context, String path) {
+  final colors = Theme.of(context).colorScheme;
+  return DocViewer(
+    key: ValueKey(colors),
+    path: path,
+    textStyle: TextStyle(color: colors.onSurface, fontSize: 15, height: 1.65),
+    readerColors: DocReaderColors(
+      background: colors.surface,
+      blockBackground: colors.surfaceContainer,
+      border: colors.outlineVariant,
+      secondaryText: colors.onSurfaceVariant,
+      link: colors.primary,
+      inlineCode: colors.tertiary,
+    ),
+  );
+}
+```
 
 ## 可选预热
 
@@ -197,6 +219,8 @@ void dispose() {
 | `fallback` | DOCX 或 PDF 页面退回文本，含 `mode` 和可选 `page`。图片、公式和布局可能丢失 |
 | `error` | `code` 和可选 `message` |
 
+内置密码输入、确认、密码错误和预览失败提示会跟随 Flutter 应用的语言，无需注册额外的 delegate。支持简体中文、繁体中文、英语、日语、韩语、法语、德语、西班牙语、葡萄牙语和俄语，其他语言回退到英语。可通过 `labels: DocViewerLabels.forLocale(const Locale("ja"))` 指定语言，或传入自定义 `DocViewerLabels`。使用 `errorBuilder` 时由宿主显示错误提示。
+
 错误码包括 `missingAdapter`、`invalidPath`、`unreadable`、`empty`、`tooLarge`、`unsupported`、`assets`、`engine`、`transfer`、`timeout`、`render`。[加密样本](example/samples) 中 PDF、DOCX、XLSX、PPTX 密码均为 `demo123`。旧版 Office 的加密支持取决于底层解析器。
 
 ## 开发与测试
@@ -225,6 +249,6 @@ CHROME_EXECUTABLE="/path/to/chrome-or-edge" npm test
 
 ## 许可与来源
 
-项目代码采用 [Apache-2.0](LICENSE)，离线预览思路参考 [AndroidDocViewer](https://github.com/seapeak233/AndroidDocViewer)。[第三方声明](assets/THIRD_PARTY_NOTICES.txt) 随包提供，包含 PDF.js、SheetJS、docx-preview、markdown-it 等组件和资源的许可，可通过 `rootBundle.loadString('packages/fl_doc_viewer/assets/THIRD_PARTY_NOTICES.txt')` 读取。
+项目代码采用 [Apache-2.0](LICENSE)，离线预览思路参考 [AndroidDocViewer](https://github.com/seapeak233/AndroidDocViewer)。[第三方声明](assets/THIRD_PARTY_NOTICES.txt) 随包提供，包含 PDF.js、SheetJS、docx-preview、rtf.js、markdown-it 等组件和资源的许可，可通过 `rootBundle.loadString('packages/fl_doc_viewer/assets/THIRD_PARTY_NOTICES.txt')` 读取。
 
 本项目使用 [pptx-preview 的 npm 发行包](https://www.npmjs.com/package/pptx-preview/v/1.0.7)。npm 标注 ISC，[上游授权说明](https://github.com/501351981/pptx-preview/blob/main/LICENSE) 对 npm 包使用及仓库源码再分发作了区分。再分发时请保留原声明，授权范围有疑问时请向上游确认。

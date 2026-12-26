@@ -2,10 +2,13 @@
 
 Initial release for Android and iOS.
 
-- Preview local PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, plain text and Markdown files offline.
+- Preview local PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, RTF, plain text and Markdown files offline.
 - Inject a WebView per viewer or set an app-wide default. The core has no WebView plugin dependency. The example includes adapters for `webview_flutter`, `webview_all` and `flutter_inappwebview` on Android and iOS.
 - Control pages, visible worksheets and text size with `DocViewerController`. The example includes a horizontally scrollable Flutter toolbar.
 - Optionally warm up an empty WebView with `DocViewerPreloader`.
+- Customize text, Markdown and RTF using `DocReaderColors` and `textStyle`. Scroll wide tables independently and scale headings with the body text.
+- Expose the default 32 MiB file limit as `DocViewer.defaultMaxBytes`.
+- Render RTF with offline rtf.js, embedded images, common Windows encodings and scalable font sizes.
 - Index text and Markdown in a background isolate and load nearby blocks on demand. Support UTF-8, BOM-marked UTF-16 and GBK.
 - Render PDF pages, slides and long Word sections near the viewport. Page through worksheets and load PDF fonts and character maps locally.
-- Report progress, errors, link taps and layout fallbacks. Prompt for supported document passwords and allow retries.
+- Report progress, errors, link taps and layout fallbacks. Localize password prompts, retries and preview errors automatically with ten built-in translations and optional `DocViewerLabels` overrides.

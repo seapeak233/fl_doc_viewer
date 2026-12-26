@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:fl_doc_viewer/fl_doc_viewer.dart';
 import 'package:fl_doc_viewer/src/document.dart' show checkFile;
+import 'package:fl_doc_viewer/src/password_prompt.dart' show PasswordPrompt;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,6 +13,7 @@ void main() {
   test('识别展示名和扩展名，区分新旧 Office 格式', () {
     expect(DocType.detect('报告.PdF'), DocType.pdf);
     expect(DocType.detect('/tmp/a.b.docx'), DocType.docx);
+    expect(DocType.detect('报告.RTF'), DocType.rtf);
     expect(DocType.detect('PPTX'), DocType.pptx);
     expect(DocType.detect('xls'), DocType.excel);
     expect(DocType.detect('.XLSX'), DocType.excel);
@@ -58,6 +60,94 @@ void main() {
     });
     expect(event?.type, 'custom');
     expect(event?.data['page'], 2);
+  });
+
+  test('内置文案匹配地区、文字体系和英语回退', () {
+    final labels = DocViewerLabels.forLocale;
+    expect(labels(const Locale('zh', 'CN')).confirm, '确认');
+    expect(labels(const Locale('zh', 'TW')).previewFailed, '無法預覽此文件');
+    expect(
+      labels(
+        const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+      ).passwordHint,
+      '請輸入文件密碼',
+    );
+    expect(
+      labels(
+        const Locale.fromSubtags(
+          languageCode: 'zh',
+          scriptCode: 'Hans',
+          countryCode: 'HK',
+        ),
+      ).confirm,
+      '确认',
+    );
+    expect(labels(const Locale('es', 'MX')).confirm, 'Confirmar');
+    final english = labels(const Locale('en'));
+    expect(labels(const Locale('xx')), same(english));
+    for (final code in ['ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'zh']) {
+      final translated = labels(Locale(code));
+      expect(translated.passwordHint, isNot(english.passwordHint));
+      expect(translated.wrongPassword, isNot(english.wrongPassword));
+      expect(translated.previewFailed, isNot(english.previewFailed));
+    }
+  });
+
+  testWidgets('默认错误提示跟随语言切换，宿主可覆盖', (tester) async {
+    Future<void> show(Locale locale, {DocViewerLabels? labels}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Localizations.override(
+              context: context,
+              locale: locale,
+              child: DocViewer(path: 'relative.pdf', labels: labels),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(const Locale('zh'));
+    expect(find.text('无法预览此文档'), findsOneWidget);
+    await show(const Locale('fr'));
+    expect(find.text('Aperçu du document indisponible.'), findsOneWidget);
+    await show(
+      const Locale('fr'),
+      labels: DocViewerLabels.forLocale(const Locale('ja')),
+    );
+    expect(find.text('この文書をプレビューできません。'), findsOneWidget);
+  });
+
+  testWidgets('应用可以本地化密码提示、确认和重试文案', (tester) async {
+    String? submitted;
+    const labels = DocViewerLabels(
+      previewFailed: 'Cannot preview',
+      passwordHint: 'Enter password',
+      confirm: 'Unlock',
+      wrongPassword: 'Try again',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PasswordPrompt(
+            labels: labels,
+            retry: true,
+            onSubmit: (value) => submitted = value,
+          ),
+        ),
+      ),
+    );
+    expect(find.text(labels.passwordHint), findsOneWidget);
+    expect(find.text(labels.wrongPassword), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'test');
+    await tester.tap(find.text(labels.confirm));
+    expect(submitted, 'test');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
   });
 
   testWidgets('远程 URL 在创建 WebView 前返回错误', (tester) async {

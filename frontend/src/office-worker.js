@@ -11,7 +11,7 @@ handle(async ({ bytes, password }) => {
   try {
     return new Uint8Array(await decrypt(original, { password }))
   } catch (error) {
-    if (error.message !== 'The password is incorrect') throw new Error('无法读取此加密文档')
+    if (error.message !== 'The password is incorrect') throw new Error('Cannot read encrypted document')
     return 'retry'
   }
 })

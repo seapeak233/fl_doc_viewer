@@ -8,7 +8,7 @@ export function handle(process) {
       const value = await process(data)
       self.postMessage({ value }, value instanceof Uint8Array ? [value.buffer] : [])
     } catch (error) {
-      self.postMessage({ error: error.message || '文档处理失败' })
+      self.postMessage({ error: error.message || 'Document processing failed' })
     }
   }
 }

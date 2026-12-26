@@ -33,7 +33,10 @@ function readText(node) {
     case 'sSub': return part('e') + '_(' + part('sub') + ')'
     case 'rad': {
       const degree = part('deg')
-      const root = degree === '3' ? '∛' : degree === '4' ? '∜' : degree && degree !== '2' ? degree + '次根号' : '√'
+      const index = /^\d+$/.test(degree)
+        ? [...degree].map(n => '⁰¹²³⁴⁵⁶⁷⁸⁹'[n]).join('')
+        : '[' + degree + ']'
+      const root = degree === '3' ? '∛' : degree === '4' ? '∜' : degree && degree !== '2' ? index + '√' : '√'
       return root + '(' + part('e') + ')'
     }
     default: return children.map(readText).join('') + (node.localName === 'p' ? '\n' : '')

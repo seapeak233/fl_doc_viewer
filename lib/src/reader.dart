@@ -42,7 +42,9 @@ TextIndex indexText((String, int, bool) input) {
         file.setPositionSync(start);
         final size = min(textBlockBytes + 2, length - start);
         final bytes = file.readSync(size);
-        if (bytes.length != size) throw const FileSystemException('文件长度已变化');
+        if (bytes.length != size) {
+          throw const FileSystemException('File length changed');
+        }
         final cut = size <= textBlockBytes ? size : _boundary(bytes, encoding);
         blocks.add((start: start, end: start + cut, fence: fence));
         if (markdown || (encoding == 'utf-8' && skip == 0)) {
@@ -123,7 +125,9 @@ Future<String> readTextBlock(String path, TextIndex index, int number) async {
     await file.setPosition(block.start);
     final size = block.end - block.start;
     final bytes = await file.read(size);
-    if (bytes.length != size) throw const FileSystemException('文件长度已变化');
+    if (bytes.length != size) {
+      throw const FileSystemException('File length changed');
+    }
     final text = _decode(bytes, index.encoding);
     final fence = block.fence;
     return fence.isEmpty ? text : '$fence\n$text';
@@ -159,7 +163,7 @@ Stream<FileChunk> encodedFile(String path, int length) async* {
           if (!resume) await events.moveNext();
         }
       } else {
-        throw const FileSystemException('文件读取失败');
+        throw const FileSystemException('File read failed');
       }
     }
   } finally {

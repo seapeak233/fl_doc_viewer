@@ -92,7 +92,7 @@ function splitFlow(section, plan) {
 
 // 已由 Word 解析器生成的页面各自缩放，横向和纵向纸张可以混排。
 export async function wordPages(nodes) {
-  if (!nodes.length) throw new Error('没有可预览的页面')
+  if (!nodes.length) throw new Error('No previewable pages')
   content.className = 'pages'
   const plans = nodes.map(measureFlow)
   nodes = nodes.flatMap((node, index) => splitFlow(node, plans[index]))
@@ -140,7 +140,7 @@ export function mountWordChunk(host, mount) {
 
 // 只保留视口及其上下邻域中的画布、幻灯片或 Word 分片。
 export async function pageList(count, ratio, draw) {
-  if (!count) throw new Error('没有可预览的页面')
+  if (!count) throw new Error('No previewable pages')
   content.className = 'pages'
   const pages = []
   const fragment = document.createDocumentFragment()

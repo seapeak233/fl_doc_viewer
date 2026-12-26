@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 
+import 'labels.dart';
+
 /// 仅在当前文档的解析器请求密码时显示，退出后丢弃输入。
 class PasswordPrompt extends StatefulWidget {
   const PasswordPrompt({
     super.key,
     required this.retry,
+    required this.labels,
     required this.onSubmit,
   });
 
   final bool retry;
+  final DocViewerLabels labels;
   final ValueChanged<String> onSubmit;
 
   @override
@@ -57,9 +61,9 @@ class _PasswordPromptState extends State<PasswordPrompt> {
                   autofillHints: null,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(
-                    hintText: '请输入文档密码',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    hintText: widget.labels.passwordHint,
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -68,12 +72,12 @@ class _PasswordPromptState extends State<PasswordPrompt> {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(46),
                   ),
-                  child: const Text('确认'),
+                  child: Text(widget.labels.confirm),
                 ),
                 if (widget.retry) ...[
                   const SizedBox(height: 10),
                   Text(
-                    '密码错误，请重新输入',
+                    widget.labels.wrongPassword,
                     textAlign: TextAlign.center,
                     style: TextStyle(color: colors.error),
                   ),

@@ -63,6 +63,7 @@ class _HomePageState extends State<HomePage> {
     ('sample.xlsx', '出行预算', Color(0xff167552)),
     ('sample.pptx', '周末徒步计划', Color(0xffc05923)),
     ('sample.txt', '行前备忘', Color(0xff466178)),
+    ('sample.rtf', '富文本与中文编码', Color(0xff39635b)),
     ('sample.md', '格式与链接示例', Color(0xff4c5870)),
     ('sample.doc', '旧版 Word', Color(0xff2861b2)),
     ('sample.ppt', '旧版 PowerPoint', Color(0xffc05923)),

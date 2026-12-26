@@ -47,7 +47,7 @@ Map<String, Uint8List> _unpack(Uint8List data) {
   final sizes = (header['sizes'] as Map).cast<String, int>();
   if (block <= 0 ||
       sizes.values.fold(end + 1, (n, size) => n + size) != bytes.length) {
-    throw const FormatException('无效的 CMap 索引');
+    throw const FormatException('Invalid CMap index');
   }
   final files = sizes.map((name, size) => MapEntry(name, Uint8List(size)));
   var cursor = end + 1;

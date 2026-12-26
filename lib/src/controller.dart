@@ -11,7 +11,7 @@ class DocViewerController extends ChangeNotifier {
   int get page => _session?._page ?? 0;
   int get pageCount => _session?._pageCount ?? 0;
 
-  /// 仅文本和 Markdown 提供字号，单位为 CSS 像素。
+  /// 仅文本、Markdown 和 RTF 提供字号，单位为 CSS 像素。
   double? get fontSize => _session?._fontSize;
 
   /// 设置为 8 到 72 之间的字号。
