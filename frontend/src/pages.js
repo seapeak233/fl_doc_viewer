@@ -1,3 +1,4 @@
+import { selected } from './selection.js'
 import { content, emit, fail, nextFrame } from './viewer.js'
 
 function card() {
@@ -158,7 +159,7 @@ export async function pageList(count, ratio, draw) {
   const wanted = new Set()
   let running = false
   function release(host) {
-    if (!loaded.delete(host)) return
+    if (selected(host) || !loaded.delete(host)) return
     const canvas = host.querySelector('canvas')
     if (canvas) canvas.width = canvas.height = 0
     host.replaceChildren()
@@ -182,6 +183,11 @@ export async function pageList(count, ratio, draw) {
       running = false
     }
   }
+  document.addEventListener('selectionchange', () => {
+    if (getSelection().isCollapsed) {
+      for (const host of loaded) if (!wanted.has(host)) release(host)
+    }
+  })
   const observer = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
       if (isIntersecting) wanted.add(target)

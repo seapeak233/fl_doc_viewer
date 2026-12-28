@@ -222,8 +222,8 @@ class _SessionState extends State<_Session> {
       _pageCount = data['pageCount'];
     } else if (event.type == 'sheetChanged' && data['index'] is int) {
       _sheetIndex = data['index'];
-      _page = 1;
       _pageCount = data['pageCount'] is int ? data['pageCount'] : 0;
+      _page = _pageCount > 0 ? 1 : 0;
     } else if (event.type == 'rendered' && data['sheets'] is List) {
       _sheets = List.unmodifiable((data['sheets'] as List).whereType<String>());
     }
@@ -392,7 +392,15 @@ class _SessionState extends State<_Session> {
   Future<void> _load(DocJavaScriptEvaluator evaluate, String setup) async {
     try {
       final format = widget.format!;
-      final script = setup + await _script(format.name);
+      final copyLabel =
+          Localizations.of<MaterialLocalizations>(
+            context,
+            MaterialLocalizations,
+          )?.copyButtonLabel ??
+          'Copy';
+      final script =
+          '$setup\nwindow.flDocCopyLabel = ${jsonEncode(copyLabel)};\n'
+          '${await _script(format.name)}';
       if (!_active) return;
       if (_isReader) {
         await _loadReader(evaluate, script);

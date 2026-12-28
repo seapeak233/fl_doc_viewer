@@ -10,5 +10,5 @@ Initial release for Android and iOS.
 - Expose the default 32 MiB file limit as `DocViewer.defaultMaxBytes`.
 - Render RTF with offline rtf.js, embedded images, common Windows encodings and scalable font sizes.
 - Index text and Markdown in a background isolate and load nearby blocks on demand. Support UTF-8, BOM-marked UTF-16 and GBK.
-- Render PDF pages, slides and long Word sections near the viewport. Page through worksheets and load PDF fonts and character maps locally.
+- Render PDF pages, slides and long Word sections near the viewport. Scroll continuously through worksheets and load PDF fonts and character maps locally.
 - Report progress, errors, link taps and layout fallbacks. Localize password prompts, retries and preview errors automatically with ten built-in translations and optional `DocViewerLabels` overrides.

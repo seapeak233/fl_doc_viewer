@@ -89,7 +89,7 @@ Widget preview(String path, String name) => Scaffold(
 | --- | --- | --- |
 | PDF | `pdf` | PDF.js 按视口绘制和回收画布，按需加载字符映射、符号字体和图片解码器 |
 | Word | `doc`、`docx` | 按宽度适配，支持表格、图片和 DOCX 公式。长文档分段渲染并回收离屏内容 |
-| Excel | `xls`、`xlsx` | 切换可见工作表，每页最多 100 行，列多时减少行数，分批创建单元格。仅展示已保存的值 |
+| Excel | `xls`、`xlsx` | 连续滚动，后台分批读取已保存的值，回收离屏行。轻触单元格标出行列，再次轻触取消。切表时记住各表的阅读位置 |
 | PowerPoint | `ppt`、`pptx` | 连续纵向滚动，仅挂载视口附近的幻灯片 |
 | 富文本 | `rtf` | rtf.js 离线渲染文字样式、对齐方式、内嵌图片和 HTTP(S) 链接，WebView 解码 GBK 等常用代码页。整篇滚动，不加载外部资源。复杂排版和少见编码可能存在差异 |
 | 文本 | `txt`、`log`、`csv`、`json`、`yaml`、`dart`、`srt` 等 | 原文显示，源码及配置默认等宽字体，可指定 `DocType.text` |
@@ -98,6 +98,12 @@ Widget preview(String path, String name) => Scaffold(
 **文本与 Markdown** 在后台 isolate 中按最多 16 KiB 一块扫描文件并建立字节索引，优先空行和换行，超长单行按字符边界拆分。首次显示前需扫描完整文件。WebView 只读取当前块及相邻块，滚远后清空正文，仅保留占位。支持 UTF-8、带 BOM 的 UTF-16 LE/BE 和 GBK 回退，自动识别可能有误。Markdown 优先在本地 Worker 中逐块解析，跨块延续代码围栏。超长表格、列表、图片或跨块引用可能断开。
 
 **PDF、Office 和 RTF** 通过后台 isolate 分块传输，每块等 WebView 确认后继续。解析器仍需完整文件或文档模型。DOC 和 DOCX 主体超过 256 个顶层元素时按每组 32 个元素渲染，长文档页码代表阅读分组。短文档按分页符和段落估算分页。旧版 DOC、超大表格、复杂分节和图片密集文档仍可能占用较多内存，`maxBytes` 只限制输入大小。排版、页码、图表和字体可能与桌面软件不同。只读预览不支持编辑、公式重算和幻灯片动画。
+
+部分导出工具把 MHTML 网页归档保存为 `.doc`。阅读器从 `multipart/related` 中提取 HTML 正文和内嵌位图，只保留基本排版，不执行原始脚本、不加载外部资源。
+
+Excel、文本、Markdown 和 RTF 支持双指分档缩放，范围为 8–36 CSS 像素，每档 3 像素，到边界时取上下限。表格随字号调整列宽和行高，行号和列标固定。单工作表可直接显示名称，多工作表再提供切换入口。
+
+长按正文可选字复制。适配器应保留系统选字菜单。若长按没有生成选区，阅读器会尝试选中触点处的文字或单元格并显示复制按钮。PDF 按页叠加可选文字层。扫描图片、转为轮廓的字形和缺少文字映射的页面无法保证复制结果，阅读器不执行 OCR。
 
 ## 操作栏与控制器
 
@@ -140,12 +146,12 @@ void dispose() {
 }
 ```
 
-一个控制器同时绑定一个预览。监听 `isReady` 和以下状态。指令返回 `Future<bool>`，代表是否接受，实际变化以监听器或事件为准。未就绪、越界或表格正忙时可能返回 `false`。
+一个控制器同时绑定一个预览。监听 `isReady` 和以下状态。指令返回 `Future<bool>`，代表是否接受，实际变化以监听器或事件为准。未就绪或越界时可能返回 `false`。
 
 | 状态 | 操作 |
 | --- | --- |
 | `page`、`pageCount` | `goToPage(3)`、`previousPage()`、`nextPage()`。从 1 开始，无分页时为 0。文本和 Markdown 页码代表分块 |
-| `sheets`、`sheetIndex` | `selectSheet(0)` 打开第一个可见工作表的第一页，无工作表时下标为 -1 |
+| `sheets`、`sheetIndex` | `selectSheet(0)` 切换到第一个可见工作表。无工作表时下标为 -1。表格的 `page` 和 `pageCount` 均为 0，不发送 `pageChanged` |
 | `fontSize` | `setFontSize(20)` 调用 `window.flDoc.setFontSize(20)`，范围 8–72 CSS 像素，仅文本、Markdown 和 RTF 有效，其他格式返回空字号 |
 
 `textStyle` 可配置初始字号、WebView 可用的字体族、行高和颜色。例如 `textStyle: const TextStyle(fontSize: 18, height: 1.6)`。

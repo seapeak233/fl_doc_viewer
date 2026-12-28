@@ -22,7 +22,7 @@ class InAppDocWebView extends DocWebView {
     javaScriptHandlersForMainFrameOnly: true,
     useShouldOverrideUrlLoading: true,
     allowsLinkPreview: false,
-    disableContextMenu: true,
+    disableContextMenu: false,
     supportZoom: true,
     displayZoomControls: false,
     builtInZoomControls: true,

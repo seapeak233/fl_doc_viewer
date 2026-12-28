@@ -89,7 +89,7 @@ Widget preview(String path, String name) => Scaffold(
 | --- | --- | --- |
 | PDF | `pdf` | PDF.js renders nearby pages, recycles canvases and loads character maps, symbol fonts and image decoders on demand |
 | Word | `doc`, `docx` | Fit to width with tables, images and DOCX math. Long documents render in sections and release offscreen content |
-| Excel | `xls`, `xlsx` | Switch visible sheets and page through stored values. Up to 100 rows per page, fewer on wide sheets. Cells are built in batches |
+| Excel | `xls`, `xlsx` | Scroll continuously through stored values. Rows load in batches and are recycled offscreen. Tap a cell to highlight its headers, then tap again to clear. Each sheet remembers its scroll position |
 | PowerPoint | `ppt`, `pptx` | Scroll vertically through slides. Only nearby slides are mounted |
 | Rich Text Format | `rtf` | Local rtf.js renderer for styled text, alignment, embedded images and HTTP(S) links. Common Windows code pages including GBK are decoded by the WebView. No remote imports or page navigation. Complex layouts and uncommon encodings may differ from the original. |
 | Text | `txt`, `log`, `csv`, `json`, `yaml`, `dart`, `srt` and more | Monospace defaults for source and configuration files. Use `DocType.text` to force plain text |
@@ -98,6 +98,12 @@ Widget preview(String path, String name) => Scaffold(
 **Text and Markdown** are scanned in a background isolate before the first render. The index stores offsets for blocks up to 16 KiB. The reader prefers blank lines, then line breaks, and splits long lines at character boundaries. The WebView requests the current block and its neighbors and replaces distant content with placeholders. Encoding detection supports UTF-8, BOM-marked UTF-16 LE/BE and a GBK fallback. Detection can be ambiguous. Markdown is parsed per block in a local worker when available. Code fences carry over. Long tables, lists, images or reference links can break across blocks.
 
 **PDF, Office and RTF** files are transferred in acknowledged chunks from a background isolate. Parsers still need the complete file or document model. DOC and DOCX bodies with more than 256 top-level elements render in groups of 32. Page numbers refer to reading groups for these documents. Shorter Word files use page breaks and estimated pagination. Legacy DOC files, large tables, complex sections and image-heavy documents can still require substantial memory. `maxBytes` limits input bytes only. Layout, page numbers, charts and fonts can differ from desktop apps. Editing, formula recalculation and slide animations are outside the scope of this reader.
+
+Some exporters save MHTML archives as `.doc` files. The reader extracts HTML text and embedded bitmaps from `multipart/related` archives. It keeps basic formatting, skips scripts and loads no external resources.
+
+Pinch to change the font size in steps in Excel, text, Markdown and RTF. Each step changes the size by 3 CSS pixels, clamped at 8 and 36. Spreadsheet cells resize with the text while row and column headers stay pinned. The example shows the sheet name for a single sheet and a picker for multiple sheets.
+
+Long-press text to select and copy it. Keep the native selection menu enabled in your adapter. If a long press creates no selection, the viewer tries to select the text or cell under your finger and show a copy button. PDFs use a selectable text layer. Scans, outlined glyphs and PDFs with missing text mappings may lack copyable text. The viewer does not run OCR.
 
 ## Controls
 
@@ -140,12 +146,12 @@ void dispose() {
 }
 ```
 
-Bind one controller per viewer. Listen to `isReady` and the properties below. Each command returns a `Future<bool>` indicating acceptance. Use listeners or events to observe the result. Commands may return `false` before the viewer is ready, outside the supported range or while a sheet is busy.
+Bind one controller per viewer. Listen to `isReady` and the properties below. Each command returns a `Future<bool>` indicating acceptance. Use listeners or events to observe the result. Commands may return `false` before the viewer is ready or outside the supported range.
 
 | State | Commands |
 | --- | --- |
 | `page`, `pageCount` | `goToPage(3)`, `previousPage()`, `nextPage()`. Pages start at 1, or 0 when unavailable. Text and Markdown use block numbers |
-| `sheets`, `sheetIndex` | `selectSheet(0)` opens the first page of the first visible sheet. The index is -1 without a sheet |
+| `sheets`, `sheetIndex` | `selectSheet(0)` opens the first visible sheet. The index is -1 without a sheet. Spreadsheets report 0 for both `page` and `pageCount` and do not emit `pageChanged` |
 | `fontSize` | `setFontSize(20)` calls `window.flDoc.setFontSize(20)`. Accepts 8–72 CSS pixels for text, Markdown and RTF. Other formats report a null size |
 
 Use `textStyle` to set the initial font size, WebView font family, line height and color. For example, use `textStyle: const TextStyle(fontSize: 18, height: 1.6)`.

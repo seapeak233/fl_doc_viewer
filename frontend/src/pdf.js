@@ -1,4 +1,4 @@
-import { getDocument, PasswordResponses, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.min.mjs'
+import { getDocument, TextLayer, PasswordResponses, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.min.mjs'
 import { pageList } from './pages.js'
 import { startWorker } from './worker.js'
 import { content, install, request, requestPassword, showText } from './viewer.js'
@@ -11,7 +11,33 @@ class LocalAssets {
   }
 }
 
+// 文字层与画布共用页面坐标。按原始尺寸排版，横竖屏切换只需调整缩放。
+function fitText(host) {
+  const layer = host.querySelector('.pdf-text')
+  if (!layer) return
+  const angle = Number(layer.dataset.mainRotation)
+  const width = parseFloat(angle % 180 ? layer.style.height : layer.style.width)
+  const x = angle === 90 || angle === 180 ? host.clientWidth : 0
+  const y = angle === 180 || angle === 270 ? host.clientHeight : 0
+  layer.style.transform = 'translate(' + x + 'px,' + y + 'px) rotate(' + angle + 'deg) scale(' + host.clientWidth / width + ')'
+}
+
+async function selectableText(page, host, observer) {
+  const viewport = page.getViewport({ scale: 1 })
+  const container = document.createElement('div')
+  container.className = 'pdf-text'
+  const layer = new TextLayer({ container, viewport, textContentSource: page.streamTextContent() })
+  await layer.render()
+  if (!container.childElementCount) return
+  container.style.width = viewport.rawDims.pageWidth + 'px'
+  container.style.height = viewport.rawDims.pageHeight + 'px'
+  host.append(container)
+  fitText(host)
+  observer.observe(host)
+}
+
 install(async bytes => {
+  const observer = new ResizeObserver(entries => entries.forEach(entry => fitText(entry.target)))
   GlobalWorkerOptions.workerPort = await startWorker()
   const task = getDocument({
     data: bytes, BinaryDataFactory: LocalAssets, useWorkerFetch: false,
@@ -44,6 +70,8 @@ install(async bytes => {
     try {
       host.replaceChildren(canvas)
       await page.render({ canvas, viewport }).promise
+      // 损坏的文字层不影响已绘制的页面，纯扫描页没有可选正文。
+      await selectableText(page, host, observer).catch(() => {})
     } catch (error) {
       const { items } = await page.getTextContent()
       const text = items.map(item => (item.str || '') + (item.hasEOL ? '\n' : '')).join('').trim()

@@ -223,9 +223,10 @@ try {
   const large = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(large, XLSX.utils.aoa_to_sheet(Array.from({length:135}, (_, i) => [i])))
   const rows = await open('excel', XLSX.write(large, { type: 'buffer', bookType: 'xlsx' }))
-  assert(await rows.evaluate(() => flDoc.goToPage(2)))
-  await rows.waitForFunction(() => events.at(-1).data.page === 2)
-  assert.equal(await rows.locator('td').first().innerText(), '100')
+  assert.equal(await rows.evaluate(() => events.some(e => e.type === 'pageChanged')), false)
+  await rows.locator('#content').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await rows.locator('td').filter({ hasText: /^134$/ }).waitFor()
+  assert.equal(await rows.locator('td').last().innerText(), '134')
   await open('pdf', Buffer.from('invalid'), 'error')
   for (const ext of ['xlsx', 'pdf']) {
     await open(ext === 'xlsx' ? 'excel' : ext, readFileSync('../example/samples/protected.' + ext), 'rendered', true, false, true)

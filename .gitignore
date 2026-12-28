@@ -8,3 +8,5 @@ node_modules/
 coverage/
 /pubspec.lock
 .kotlin/
+# Widget Preview related
+.widget_preview/

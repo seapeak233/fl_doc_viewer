@@ -100,7 +100,7 @@ class _PreviewPageState extends State<PreviewPage> {
               IconButton(
                 onPressed: size <= 8
                     ? null
-                    : () => controller.setFontSize((size - 2).clamp(8.0, 72.0)),
+                    : () => controller.setFontSize((size - 3).clamp(8.0, 36.0)),
                 tooltip: '缩小字号',
                 icon: const Icon(Icons.text_decrease),
               ),
@@ -109,14 +109,22 @@ class _PreviewPageState extends State<PreviewPage> {
                 child: Text('${size.toStringAsFixed(0)} px · 重置'),
               ),
               IconButton(
-                onPressed: size >= 72
+                onPressed: size >= 36
                     ? null
-                    : () => controller.setFontSize((size + 2).clamp(8.0, 72.0)),
+                    : () => controller.setFontSize((size + 3).clamp(8.0, 36.0)),
                 tooltip: '放大字号',
                 icon: const Icon(Icons.text_increase),
               ),
             ],
-            if (sheets.isNotEmpty && controller.sheetIndex >= 0)
+            if (sheets.length == 1)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 12,
+                ),
+                child: Text(sheets.single),
+              )
+            else if (sheets.isNotEmpty && controller.sheetIndex >= 0)
               TextButton.icon(
                 onPressed: _chooseSheet,
                 icon: const Icon(Icons.table_chart_outlined),

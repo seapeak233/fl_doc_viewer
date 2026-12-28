@@ -1,3 +1,5 @@
+import { enableSelection } from './selection.js'
+
 export const content = document.getElementById('content')
 export const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
 // 宿主只需提供一个单向字符串通道。id 0 为无须回复的事件。
@@ -36,7 +38,8 @@ export function fail(error) {
   emit('error', { code: 'render', message: String(error?.message || error).slice(0, 300) })
 }
 
-export function interceptLinks() {
+export function installInteractions() {
+  enableSelection(content)
   document.addEventListener('click', event => {
     const link = event.target.closest('a')
     if (!link) return
@@ -48,7 +51,7 @@ export function interceptLinks() {
 
 export function install(render) {
   let bytes, options, offset = 0
-  interceptLinks()
+  installInteractions()
   window.flDoc = {
     begin(size, config) {
       options = config

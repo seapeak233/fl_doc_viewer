@@ -1,3 +1,4 @@
+import { showArchive } from './mhtml.js'
 import { mountMsDoc } from '@file-viewer/doc'
 import { processor } from './worker.js'
 import { content, install } from './viewer.js'
@@ -13,6 +14,7 @@ install(async bytes => {
     })
   }
   worker.close()
+  if (result.archive) return showArchive(result.archive)
   mountMsDoc(content, result)
   const root = content.querySelector('.msdoc-root')
   const pages = [...root.querySelectorAll(':scope > .msdoc-layout-page')]

@@ -1,5 +1,5 @@
 import { RTFJS, EMFJS, WMFJS } from 'rtf.js/src/index.ts'
-import { content, emit, install } from './viewer.js'
+import { content, install } from './viewer.js'
 import { applyReaderStyle } from './reader-style.js'
 
 for (const api of [RTFJS, EMFJS, WMFJS]) api.loggingEnabled(false)
@@ -26,7 +26,7 @@ install(async (bytes, options = {}) => {
   const fragment = document.createDocumentFragment()
   for (const block of blocks) fragment.append(block)
   if (!fragment.textContent.trim() && !fragment.querySelector('img,svg')) throw new Error('Empty RTF')
-  // 原文用磅指定字级。转为相对字号，保留标题比例并跟随宿主的字号菜单。
+  // 原文用磅指定字级。转为相对字号，保留标题比例并跟随正文字号。
   for (const span of fragment.querySelectorAll('span')) {
     const points = parseFloat(span.style.fontSize)
     if (points > 0) span.style.fontSize = Math.min(4, Math.max(.5, points / 12)) + 'em'
@@ -36,13 +36,7 @@ install(async (bytes, options = {}) => {
   }
   const fontSize = options.fontSize ?? 16
   content.className = 'reader rtf'
-  const style = applyReaderStyle({ ...options, fontSize })
+  applyReaderStyle({ ...options, fontSize })
   content.replaceChildren(fragment)
-  window.flDoc.setFontSize = size => {
-    if (!Number.isFinite(size) || size < 8 || size > 72) return false
-    style.fontSize = size + 'px'
-    emit('fontSizeChanged', { fontSize: size })
-    return true
-  }
   return { fontSize }
 })
