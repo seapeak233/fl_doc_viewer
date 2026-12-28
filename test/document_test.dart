@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:fl_doc_viewer/fl_doc_viewer.dart';
 import 'package:fl_doc_viewer/src/document.dart' show checkFile;
 import 'package:fl_doc_viewer/src/password_prompt.dart' show PasswordPrompt;
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 Matcher errorCode(String code) =>
     throwsA(isA<DocEvent>().having((e) => e.data['code'], 'code', code));
@@ -148,6 +148,29 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       isEmpty,
     );
+  });
+
+  testWidgets('宿主未注册 material_ui 本地化资源时仍能提交密码', (tester) async {
+    String? submitted;
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xff2255ac),
+        supportedLocales: const [Locale('zh')],
+        onGenerateRoute: (settings) => PageRouteBuilder<void>(
+          settings: settings,
+          pageBuilder: (context, _, _) => PasswordPrompt(
+            labels: DocViewerLabels.of(context),
+            retry: false,
+            onSubmit: (value) => submitted = value,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('请输入文档密码'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'test');
+    await tester.tap(find.text('确认'));
+    expect(submitted, 'test');
   });
 
   testWidgets('远程 URL 在创建 WebView 前返回错误', (tester) async {

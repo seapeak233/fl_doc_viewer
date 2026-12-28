@@ -4,8 +4,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'document.dart';
 import 'labels.dart';
@@ -392,12 +392,17 @@ class _SessionState extends State<_Session> {
   Future<void> _load(DocJavaScriptEvaluator evaluate, String setup) async {
     try {
       final format = widget.format!;
+      final material = Localizations.of<MaterialLocalizations>(
+        context,
+        MaterialLocalizations,
+      );
+      final locale = Localizations.maybeLocaleOf(context);
+      final delegate = GlobalMaterialLocalizations.delegate;
       final copyLabel =
-          Localizations.of<MaterialLocalizations>(
-            context,
-            MaterialLocalizations,
-          )?.copyButtonLabel ??
-          'Copy';
+          material?.copyButtonLabel ??
+          (locale != null && delegate.isSupported(locale)
+              ? (await delegate.load(locale)).copyButtonLabel
+              : 'Copy');
       final script =
           '$setup\nwindow.flDocCopyLabel = ${jsonEncode(copyLabel)};\n'
           '${await _script(format.name)}';

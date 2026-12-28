@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'labels.dart';
 
@@ -41,7 +41,7 @@ class _PasswordPromptState extends State<PasswordPrompt> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Material(
+    final prompt = Material(
       color: colors.surface,
       child: Center(
         child: SingleChildScrollView(
@@ -87,6 +87,21 @@ class _PasswordPromptState extends State<PasswordPrompt> {
           ),
         ),
       ),
+    );
+    // 旧版 MaterialApp 和 WidgetsApp 不提供 material_ui 的本地化资源。
+    final material = Localizations.of<MaterialLocalizations>(
+      context,
+      MaterialLocalizations,
+    );
+    if (material != null) return prompt;
+    final locale = Localizations.localeOf(context);
+    return Localizations.override(
+      context: context,
+      locale: GlobalMaterialLocalizations.delegate.isSupported(locale)
+          ? locale
+          : const Locale('en'),
+      delegates: GlobalMaterialLocalizations.delegates,
+      child: prompt,
     );
   }
 }

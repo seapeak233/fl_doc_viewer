@@ -18,7 +18,9 @@ Your app handles file selection, permissions, downloads and caching. The package
 
 ## Installation
 
-The core requires Flutter 3.32 or later and Dart 3.8 or later. **Choose one WebView adapter** for Android and iOS. The core has no WebView plugin dependency. The selected plugin can require a newer Flutter SDK.
+The core requires Flutter 3.44 or later and Dart 3.12 or later. **Choose one WebView adapter** for Android and iOS. The core has no WebView plugin dependency. The selected plugin can require a newer Flutter SDK.
+
+To upgrade from `0.1.0`, change the constraint to `fl_doc_viewer: ^0.2.0`. The built-in password prompt now uses Flutter’s official [material_ui](https://pub.dev/packages/material_ui) package. Add it as a direct dependency if your app imports it as shown below.
 
 Copy one file from the table into your app's `lib/adapters/` directory and add the corresponding dependencies. The example imports all three adapters so you can switch between them on its home page.
 
@@ -32,7 +34,8 @@ The official and `webview_all` adapters each import three packages to configure 
 
 ```yaml
 dependencies:
-  fl_doc_viewer: ^0.1.0
+  fl_doc_viewer: ^0.2.0
+  material_ui: ^1.1.0
   webview_flutter: ^4.14.1
   webview_flutter_android: ^4.13.0
   webview_flutter_wkwebview: ^3.26.0
@@ -44,7 +47,7 @@ Register a default in `main.dart` before creating viewers or preloaders.
 
 ```dart
 import 'package:fl_doc_viewer/fl_doc_viewer.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'adapters/webview_flutter.dart';
 
 void main() {
@@ -73,7 +76,7 @@ To track page changes or handle failures, use `onEvent` and `errorBuilder`. Wait
 
 ```dart
 import 'package:fl_doc_viewer/fl_doc_viewer.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 Widget preview(String path, String name) => Scaffold(
   appBar: AppBar(title: Text(name)),

@@ -1,3 +1,8 @@
+## 0.2.0
+
+- Migrate the viewer, password prompt and example to Flutter's official `material_ui` package to resolve deprecated Material imports.
+- Require Flutter 3.44 or later and Dart 3.12 or later. The public viewer API is unchanged.
+
 ## 0.1.0
 
 Initial release for Android and iOS.

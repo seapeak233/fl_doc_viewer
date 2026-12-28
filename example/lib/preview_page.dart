@@ -1,5 +1,5 @@
 import 'package:fl_doc_viewer/fl_doc_viewer.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 工具栏和弹窗完全属于示例应用，宿主可以自由替换或省略。
 class PreviewPage extends StatefulWidget {

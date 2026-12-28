@@ -1,6 +1,6 @@
 name: fl_doc_viewer
 description: Preview local PDF, Word, Excel, PowerPoint, RTF, Markdown and text files offline in Flutter on Android and iOS with a WebView and Dart controls.
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/seapeak233/fl_doc_viewer
 issue_tracker: https://github.com/seapeak233/fl_doc_viewer/issues
 topics:
@@ -23,13 +23,14 @@ platforms:
   ios:
 
 environment:
-  sdk: ^3.8.0
-  flutter: ">=3.32.0"
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
 
 dependencies:
   flutter:
     sdk: flutter
   fast_gbk: ^1.0.0
+  material_ui: ^1.1.0
 
 dev_dependencies:
   flutter_test:
