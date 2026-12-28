@@ -11,10 +11,12 @@ topics:
   - markdown
 
 screenshots:
-  - description: Local files and bundled samples in the Android example
-    path: doc/images/home.png
-  - description: Opening a password-protected PDF offline
-    path: doc/images/password.png
+  - description: Illustrated trail guide with PDF page navigation on iOS
+    path: doc/images/pdf.png
+  - description: Switching between worksheets in an Excel workbook on iOS
+    path: doc/images/excel.png
+  - description: Markdown with an embedded image, table and font controls on iOS
+    path: doc/images/markdown.png
 
 platforms:
   android:

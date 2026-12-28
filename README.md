@@ -1,16 +1,20 @@
 # fl_doc_viewer
 
-[![pub package](https://img.shields.io/pub/v/fl_doc_viewer.svg)](https://pub.dev/packages/fl_doc_viewer)
+[![pub package](https://img.shields.io/pub/v/fl_doc_viewer.svg)](https://pub.dev/packages/fl_doc_viewer) · English · [简体中文](https://github.com/seapeak233/fl_doc_viewer/blob/main/README_zh.md)
 
-English · [中文文档](README_zh.md)
+**Preview local documents offline in Flutter on Android and iOS.** Use one `DocViewer` widget for PDF, Word, Excel, PowerPoint, RTF, Markdown and plain text. Bring your own WebView plugin and build native Flutter controls for pages, worksheets and text size.
 
-Preview local PDFs, Office documents, RTF, Markdown and text files offline in Flutter on Android and iOS. Your app handles file selection, permissions, downloads and caching. Each `DocViewer` uses a dedicated WebView. The package includes the renderers, PDF character maps, symbol fonts and image decoders. Your app needs no CDN, local HTTP server or Node.js installation.
-
-<p>
-  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/home.png" width="29%" alt="Example">
-  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/android-pdf.png" width="29%" alt="PDF">
-  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/password.png" width="29%" alt="Password prompt">
+<p align="center">
+  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/pdf.png" width="32%" alt="PDF page navigation">
+  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/excel.png" width="32%" alt="Excel worksheet picker">
+  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/markdown.png" width="32%" alt="Markdown images, tables and text size controls">
 </p>
+
+Try the [files shown above](https://github.com/seapeak233/fl_doc_viewer/tree/main/doc/samples) in the [example app](https://github.com/seapeak233/fl_doc_viewer/tree/main/example). Save a file to your device and tap **选择本地文档** (Choose local document). These screenshots use `webview_flutter` on the iOS simulator. The example app provides the Flutter toolbar and worksheet picker.
+
+Your app handles file selection, permissions, downloads and caching. The package bundles the renderers, PDF character maps, symbol fonts and image decoders. Each preview runs in its own WebView without a CDN, local HTTP server or Node.js.
+
+[Installation](#installation) · [Quick start](#quick-start) · [Formats](#formats-and-large-files) · [Controls](#controls) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
@@ -20,9 +24,9 @@ Copy one file from the table into your app's `lib/adapters/` directory and add t
 
 | Plugin | Adapter file | Dependencies used by the example |
 | --- | --- | --- |
-| Flutter's official plugin | [webview_flutter.dart](example/lib/adapters/webview_flutter.dart) | `webview_flutter: ^4.14.1`, `webview_flutter_android: ^4.13.0`, `webview_flutter_wkwebview: ^3.26.0` |
-| InAppWebView | [inappwebview.dart](example/lib/adapters/inappwebview.dart) | `flutter_inappwebview: ^6.2.0-beta.3` |
-| [webview_all](https://pub.dev/packages/webview_all) | [webview_all.dart](example/lib/adapters/webview_all.dart) | `webview_all: ^1.5.6`, `webview_all_android: ^1.5.6`, `webview_all_wkwebview: ^1.5.6` |
+| Flutter's official plugin | [webview_flutter.dart](https://github.com/seapeak233/fl_doc_viewer/blob/main/example/lib/adapters/webview_flutter.dart) | `webview_flutter: ^4.14.1`, `webview_flutter_android: ^4.13.0`, `webview_flutter_wkwebview: ^3.26.0` |
+| InAppWebView | [inappwebview.dart](https://github.com/seapeak233/fl_doc_viewer/blob/main/example/lib/adapters/inappwebview.dart) | `flutter_inappwebview: ^6.2.0-beta.3` |
+| [webview_all](https://pub.dev/packages/webview_all) | [webview_all.dart](https://github.com/seapeak233/fl_doc_viewer/blob/main/example/lib/adapters/webview_all.dart) | `webview_all: ^1.5.6`, `webview_all_android: ^1.5.6`, `webview_all_wkwebview: ^1.5.6` |
 
 The official and `webview_all` adapters each import three packages to configure both platforms. On Android they disable file and content URI access. On iOS they use `WKWebView` with automatic JavaScript popups, link previews and back/forward gestures disabled. The following example uses the official plugin.
 
@@ -55,7 +59,17 @@ You can skip global configuration by passing `DocViewer(path: path, webViewAdapt
 
 ## Quick start
 
-Give the viewer bounded dimensions, for example inside `Scaffold.body` or `Expanded`.
+After registering the adapter, open a local file in a bounded area such as `Scaffold.body` or `Expanded`. For example, if a download is cached under a hash, pass its original name so the viewer can detect the format.
+
+```dart
+Widget cachedReport(String localPath) => Scaffold(
+  body: SafeArea(
+    child: DocViewer(path: localPath, fileName: 'report.pdf'),
+  ),
+);
+```
+
+To track page changes or handle failures, use `onEvent` and `errorBuilder`. Wait for `rendered` before sending commands. A completed transfer can still be followed by a password prompt or a rendering error.
 
 ```dart
 import 'package:fl_doc_viewer/fl_doc_viewer.dart';
@@ -89,7 +103,7 @@ Widget preview(String path, String name) => Scaffold(
 | --- | --- | --- |
 | PDF | `pdf` | PDF.js renders nearby pages, recycles canvases and loads character maps, symbol fonts and image decoders on demand |
 | Word | `doc`, `docx` | Fit to width with tables, images and DOCX math. Long documents render in sections and release offscreen content |
-| Excel | `xls`, `xlsx` | Scroll continuously through stored values. Rows load in batches and are recycled offscreen. Tap a cell to highlight its headers, then tap again to clear. Each sheet remembers its scroll position |
+| Excel | `xls`, `xlsx` | Scroll through stored values and merged cells with pinned row and column headers. Rows load in batches and are recycled offscreen. Each sheet remembers its scroll position |
 | PowerPoint | `ppt`, `pptx` | Scroll vertically through slides. Only nearby slides are mounted |
 | Rich Text Format | `rtf` | Local rtf.js renderer for styled text, alignment, embedded images and HTTP(S) links. Common Windows code pages including GBK are decoded by the WebView. No remote imports or page navigation. Complex layouts and uncommon encodings may differ from the original. |
 | Text | `txt`, `log`, `csv`, `json`, `yaml`, `dart`, `srt` and more | Monospace defaults for source and configuration files. Use `DocType.text` to force plain text |
@@ -99,15 +113,21 @@ Widget preview(String path, String name) => Scaffold(
 
 **PDF, Office and RTF** files are transferred in acknowledged chunks from a background isolate. Parsers still need the complete file or document model. DOC and DOCX bodies with more than 256 top-level elements render in groups of 32. Page numbers refer to reading groups for these documents. Shorter Word files use page breaks and estimated pagination. Legacy DOC files, large tables, complex sections and image-heavy documents can still require substantial memory. `maxBytes` limits input bytes only. Layout, page numbers, charts and fonts can differ from desktop apps. Editing, formula recalculation and slide animations are outside the scope of this reader.
 
-Some exporters save MHTML archives as `.doc` files. The reader extracts HTML text and embedded bitmaps from `multipart/related` archives. It keeps basic formatting, skips scripts and loads no external resources.
+Some exporters save MHTML archives with a `.doc` extension. The Word reader extracts basic HTML and embedded bitmaps from `multipart/related` archives. It skips scripts and external resources. Standalone `.mht` and `.mhtml` extensions are not detected automatically.
 
-Pinch to change the font size in steps in Excel, text, Markdown and RTF. Each step changes the size by 3 CSS pixels, clamped at 8 and 36. Spreadsheet cells resize with the text while row and column headers stay pinned. The example shows the sheet name for a single sheet and a picker for multiple sheets.
+## Gestures and text size
+
+| Input | Formats | Behavior |
+| --- | --- | --- |
+| Pinch | Excel, text, Markdown, RTF | Change size in 3 CSS pixel steps, normally from 8 to 36. Excel resizes the grid and keeps row and column headers visible |
+| Tap a cell | Excel | Highlight the cell and its headers. Tap again to clear |
+| `controller.setFontSize` | Text, Markdown, RTF | Set 8–72 CSS pixels. Excel supports pinch only and reports `fontSize == null` |
 
 Long-press text to select and copy it. Keep the native selection menu enabled in your adapter. If a long press creates no selection, the viewer tries to select the text or cell under your finger and show a copy button. PDFs use a selectable text layer. Scans, outlined glyphs and PDFs with missing text mappings may lack copyable text. The viewer does not run OCR.
 
 ## Controls
 
-The [example preview](example/lib/preview_page.dart) places a horizontally scrollable Flutter toolbar below the WebView. It shows font controls, navigation and a sheet picker according to the current format. To build your own controls, add the following to a `State`.
+The [example preview](example/lib/preview_page.dart) places a horizontally scrollable Flutter toolbar below the WebView. It shows font controls, navigation and a sheet picker according to the current format. The example uses 3 px steps from 8 to 36 px and resets to the initial size. The following `State` snippet uses 1 px steps across the full controller range.
 
 ```dart
 final controller = DocViewerController();
@@ -151,7 +171,7 @@ Bind one controller per viewer. Listen to `isReady` and the properties below. Ea
 | State | Commands |
 | --- | --- |
 | `page`, `pageCount` | `goToPage(3)`, `previousPage()`, `nextPage()`. Pages start at 1, or 0 when unavailable. Text and Markdown use block numbers |
-| `sheets`, `sheetIndex` | `selectSheet(0)` opens the first visible sheet. The index is -1 without a sheet. Spreadsheets report 0 for both `page` and `pageCount` and do not emit `pageChanged` |
+| `sheets`, `sheetIndex` | `selectSheet(0)` opens the first visible sheet. The index is -1 without a sheet. The example shows the name of a single sheet or a picker for multiple sheets. Spreadsheets report 0 for both `page` and `pageCount` and do not emit `pageChanged` |
 | `fontSize` | `setFontSize(20)` calls `window.flDoc.setFontSize(20)`. Accepts 8–72 CSS pixels for text, Markdown and RTF. Other formats report a null size |
 
 Use `textStyle` to set the initial font size, WebView font family, line height and color. For example, use `textStyle: const TextStyle(fontSize: 18, height: 1.6)`.
@@ -227,11 +247,25 @@ Extend [DocWebView](lib/src/web_view.dart) and pass its constructor as `webViewA
 
 The password field, confirmation button, retry message and preview error follow the Flutter app locale without an extra delegate. Built-in translations cover Simplified and Traditional Chinese, English, Japanese, Korean, French, German, Spanish, Portuguese and Russian. Other locales fall back to English. Set `labels: DocViewerLabels.forLocale(const Locale("ja"))` to choose a language, or pass custom `DocViewerLabels`. An `errorBuilder` overrides the default error message.
 
-Error codes include `missingAdapter`, `invalidPath`, `unreadable`, `empty`, `tooLarge`, `unsupported`, `assets`, `engine`, `transfer`, `timeout` and `render`. The protected PDF, DOCX, XLSX and PPTX [samples](example/samples) use `demo123`. Legacy Office password support depends on the parser.
+The protected PDF, DOCX, XLSX and PPTX [samples](example/samples) use `demo123`. Open `protected.pdf` and enter an incorrect password first to test `passwordRequired` with `retry: true`. Legacy Office password support depends on the parser.
+
+## Troubleshooting
+
+Check `event.data['code']` on an `error` event.
+
+| Symptom or code | What to check |
+| --- | --- |
+| `missingAdapter` | Register a default before building the viewer, or pass `webViewAdapter` directly |
+| `invalidPath`, `unreadable`, `empty` | Finish writing the file, then supply its absolute filesystem path. Copy URI content or Flutter assets to a local file first |
+| `unsupported` | Pass the original `fileName` or set `type` for a cache entry without a recognized extension |
+| `tooLarge`, `timeout` | Check the file size against `DocViewer.defaultMaxBytes` and measure time to first render on the target device before raising limits |
+| `assets`, `engine`, `transfer` | Rebuild the app after dependency changes. For custom adapters, check that the bridge returns native booleans and byte counts |
+| `render` | Check that the file matches its extension. Try a bundled sample of the same format with the same adapter |
+| Old content after overwriting a file | Use a key that changes with the revision, such as `ValueKey((path, revision))` |
 
 ## Development and tests
 
-Run each command block from the repository root. Frontend changes require Node.js 24, access to npm and the SheetJS distribution server, and a rebuild of the bundled assets.
+Clone the repository to run the example. It requires Dart 3.13.3 or later. Start each command block in the repository root. Frontend changes require Node.js 24, access to npm and the SheetJS distribution server, and a rebuild of the bundled assets.
 
 ```sh
 flutter pub get

@@ -9,9 +9,12 @@ build/
 coverage/
 node_modules/
 pubspec.lock
+/.widget_preview/
 /frontend/
+/doc/samples/
 /doc/images/*
-!/doc/images/home.png
-!/doc/images/password.png
+!/doc/images/pdf.png
+!/doc/images/excel.png
+!/doc/images/markdown.png
 /example/android/
 /example/ios/

@@ -1,16 +1,20 @@
 # fl_doc_viewer
 
-[![pub package](https://img.shields.io/pub/v/fl_doc_viewer.svg)](https://pub.dev/packages/fl_doc_viewer)
+[![pub package](https://img.shields.io/pub/v/fl_doc_viewer.svg)](https://pub.dev/packages/fl_doc_viewer) · [English](https://github.com/seapeak233/fl_doc_viewer/blob/main/README.md) · 简体中文
 
-[English](README.md) · 中文
+**在 Flutter 的 Android 和 iOS 应用中离线预览本地文档。** 一个 `DocViewer` 组件就能读取 PDF、Word、Excel、PowerPoint、RTF、Markdown 和纯文本。你可以沿用项目里的 WebView 插件，用 Flutter 自定义翻页、切换工作表和调节字号的工具栏。
 
-在 Flutter 的 Android 和 iOS 应用中离线预览本地 PDF、Office、RTF、Markdown 和文本文件。应用负责选择文件、下载、权限和缓存。所有格式共用同一个 `DocViewer` 入口，每份文档独占一个 WebView。渲染脚本、PDF 字符映射、符号字体和解码器随包提供，无需 CDN、本地 HTTP 服务或 Node.js。
-
-<p>
-  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/home.png" width="29%" alt="Example">
-  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/android-pdf.png" width="29%" alt="PDF">
-  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/password.png" width="29%" alt="密码提示">
+<p align="center">
+  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/pdf.png" width="32%" alt="PDF 翻页">
+  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/excel.png" width="32%" alt="Excel 工作表切换">
+  <img src="https://raw.githubusercontent.com/seapeak233/fl_doc_viewer/main/doc/images/markdown.png" width="32%" alt="Markdown 图文、表格和字号调节">
 </p>
+
+把[截图中的文件](https://github.com/seapeak233/fl_doc_viewer/tree/main/doc/samples)保存到设备，在[示例应用](https://github.com/seapeak233/fl_doc_viewer/tree/main/example)中点击「选择本地文档」即可体验。截图来自 iOS 模拟器，使用 `webview_flutter`。示例应用通过 Flutter 组件实现底部工具栏和工作表菜单。
+
+应用负责选取文件、申请权限、下载和缓存。渲染脚本、PDF 字符映射、符号字体和解码器随包提供。每份文档独占一个 WebView，无需 CDN、本地 HTTP 服务或 Node.js。
+
+[安装](#安装) · [快速开始](#快速开始) · [格式支持](#支持的格式与大文件处理) · [控制器](#操作栏与控制器) · [常见问题](#常见问题)
 
 ## 安装
 
@@ -20,9 +24,9 @@
 
 | 插件 | 适配器文件 | 示例使用的依赖 |
 | --- | --- | --- |
-| Flutter 官方 WebView | [webview_flutter.dart](example/lib/adapters/webview_flutter.dart) | `webview_flutter: ^4.14.1`、`webview_flutter_android: ^4.13.0`、`webview_flutter_wkwebview: ^3.26.0` |
-| InAppWebView | [inappwebview.dart](example/lib/adapters/inappwebview.dart) | `flutter_inappwebview: ^6.2.0-beta.3` |
-| [webview_all](https://pub.dev/packages/webview_all) | [webview_all.dart](example/lib/adapters/webview_all.dart) | `webview_all: ^1.5.6`、`webview_all_android: ^1.5.6`、`webview_all_wkwebview: ^1.5.6` |
+| Flutter 官方 WebView | [webview_flutter.dart](https://github.com/seapeak233/fl_doc_viewer/blob/main/example/lib/adapters/webview_flutter.dart) | `webview_flutter: ^4.14.1`、`webview_flutter_android: ^4.13.0`、`webview_flutter_wkwebview: ^3.26.0` |
+| InAppWebView | [inappwebview.dart](https://github.com/seapeak233/fl_doc_viewer/blob/main/example/lib/adapters/inappwebview.dart) | `flutter_inappwebview: ^6.2.0-beta.3` |
+| [webview_all](https://pub.dev/packages/webview_all) | [webview_all.dart](https://github.com/seapeak233/fl_doc_viewer/blob/main/example/lib/adapters/webview_all.dart) | `webview_all: ^1.5.6`、`webview_all_android: ^1.5.6`、`webview_all_wkwebview: ^1.5.6` |
 
 官方插件和 `webview_all` 的适配器都直接使用 Android 和 iOS 的平台 API，因此需要添加表中对应的三个依赖。Android 关闭文件和内容 URI 访问。iOS 使用 `WKWebView`，关闭脚本自动开窗、链接预览和前进后退手势。以官方插件为例。
 
@@ -55,7 +59,17 @@ void main() {
 
 ## 快速开始
 
-将组件放进尺寸有限的布局中，例如 `Scaffold.body` 或 `Expanded`。
+注册适配器后，把组件放进 `Scaffold.body` 或 `Expanded` 等宽高有限的布局。如果下载缓存以哈希值命名，传入原始文件名就能识别格式。
+
+```dart
+Widget cachedReport(String localPath) => Scaffold(
+  body: SafeArea(
+    child: DocViewer(path: localPath, fileName: 'report.pdf'),
+  ),
+);
+```
+
+通过 `onEvent` 监听阅读状态，用 `errorBuilder` 自定义失败界面。文件传输完成后仍可能弹出密码框或遇到渲染错误，请等到 `rendered` 再发送控制指令。
 
 ```dart
 import 'package:fl_doc_viewer/fl_doc_viewer.dart';
@@ -73,7 +87,7 @@ Widget preview(String path, String name) => Scaffold(
         }
       },
       errorBuilder: (_, event) =>
-          Center(child: Text("Preview failed (${event.data['code']})")),
+          Center(child: Text("预览失败 (${event.data['code']})")),
     ),
   ),
 );
@@ -89,7 +103,7 @@ Widget preview(String path, String name) => Scaffold(
 | --- | --- | --- |
 | PDF | `pdf` | PDF.js 按视口绘制和回收画布，按需加载字符映射、符号字体和图片解码器 |
 | Word | `doc`、`docx` | 按宽度适配，支持表格、图片和 DOCX 公式。长文档分段渲染并回收离屏内容 |
-| Excel | `xls`、`xlsx` | 连续滚动，后台分批读取已保存的值，回收离屏行。轻触单元格标出行列，再次轻触取消。切表时记住各表的阅读位置 |
+| Excel | `xls`、`xlsx` | 固定行号与列标，支持合并单元格。分批读取已保存的值，回收离屏行。切表时记住各表的阅读位置 |
 | PowerPoint | `ppt`、`pptx` | 连续纵向滚动，仅挂载视口附近的幻灯片 |
 | 富文本 | `rtf` | rtf.js 离线渲染文字样式、对齐方式、内嵌图片和 HTTP(S) 链接，WebView 解码 GBK 等常用代码页。整篇滚动，不加载外部资源。复杂排版和少见编码可能存在差异 |
 | 文本 | `txt`、`log`、`csv`、`json`、`yaml`、`dart`、`srt` 等 | 原文显示，源码及配置默认等宽字体，可指定 `DocType.text` |
@@ -99,15 +113,21 @@ Widget preview(String path, String name) => Scaffold(
 
 **PDF、Office 和 RTF** 通过后台 isolate 分块传输，每块等 WebView 确认后继续。解析器仍需完整文件或文档模型。DOC 和 DOCX 主体超过 256 个顶层元素时按每组 32 个元素渲染，长文档页码代表阅读分组。短文档按分页符和段落估算分页。旧版 DOC、超大表格、复杂分节和图片密集文档仍可能占用较多内存，`maxBytes` 只限制输入大小。排版、页码、图表和字体可能与桌面软件不同。只读预览不支持编辑、公式重算和幻灯片动画。
 
-部分导出工具把 MHTML 网页归档保存为 `.doc`。阅读器从 `multipart/related` 中提取 HTML 正文和内嵌位图，只保留基本排版，不执行原始脚本、不加载外部资源。
+部分工具把 MHTML 网页归档保存为 `.doc`。Word 阅读器会从 `multipart/related` 中提取 HTML 正文和内嵌位图，保留基本排版，跳过脚本和外部资源。`.mht` 和 `.mhtml` 后缀不会自动识别。
 
-Excel、文本、Markdown 和 RTF 支持双指分档缩放，范围为 8–36 CSS 像素，每档 3 像素，到边界时取上下限。表格随字号调整列宽和行高，行号和列标固定。单工作表可直接显示名称，多工作表再提供切换入口。
+## 阅读手势与字号
+
+| 操作 | 适用格式 | 效果 |
+| --- | --- | --- |
+| 双指缩放 | Excel、文本、Markdown、RTF | 每档 3 个 CSS 像素，通常在 8–36 之间。Excel 同步调整列宽与行高，行号和列标保持固定 |
+| 轻触单元格 | Excel | 高亮单元格和对应行列标，再次轻触取消 |
+| `controller.setFontSize` | 文本、Markdown、RTF | 可设置 8–72 个 CSS 像素。Excel 仅支持手势调节，`fontSize` 为 `null` |
 
 长按正文可选字复制。适配器应保留系统选字菜单。若长按没有生成选区，阅读器会尝试选中触点处的文字或单元格并显示复制按钮。PDF 按页叠加可选文字层。扫描图片、转为轮廓的字形和缺少文字映射的页面无法保证复制结果，阅读器不执行 OCR。
 
 ## 操作栏与控制器
 
-[示例页面](example/lib/preview_page.dart) 在 WebView 下方放置可横向滚动的 Flutter 按钮栏，按格式显示字号、翻页及工作表菜单。接入时可自行选择要显示的操作。以下代码置于 `State` 内。
+[示例页面](example/lib/preview_page.dart) 在 WebView 下方放置可横向滚动的 Flutter 按钮栏，按格式显示字号、翻页及工作表菜单。示例每次调整 3 像素，范围为 8–36 像素，点击中间的字号可重置。以下代码放在 `State` 内，演示如何按 1 像素步长使用控制器的完整范围。
 
 ```dart
 final controller = DocViewerController();
@@ -151,7 +171,7 @@ void dispose() {
 | 状态 | 操作 |
 | --- | --- |
 | `page`、`pageCount` | `goToPage(3)`、`previousPage()`、`nextPage()`。从 1 开始，无分页时为 0。文本和 Markdown 页码代表分块 |
-| `sheets`、`sheetIndex` | `selectSheet(0)` 切换到第一个可见工作表。无工作表时下标为 -1。表格的 `page` 和 `pageCount` 均为 0，不发送 `pageChanged` |
+| `sheets`、`sheetIndex` | `selectSheet(0)` 切换到第一个可见工作表。无工作表时下标为 -1。示例对单表显示名称，多表提供切换菜单。表格的 `page` 和 `pageCount` 均为 0，不发送 `pageChanged` |
 | `fontSize` | `setFontSize(20)` 调用 `window.flDoc.setFontSize(20)`，范围 8–72 CSS 像素，仅文本、Markdown 和 RTF 有效，其他格式返回空字号 |
 
 `textStyle` 可配置初始字号、WebView 可用的字体族、行高和颜色。例如 `textStyle: const TextStyle(fontSize: 18, height: 1.6)`。
@@ -227,11 +247,25 @@ void dispose() {
 
 内置密码输入、确认、密码错误和预览失败提示会跟随 Flutter 应用的语言，无需注册额外的 delegate。支持简体中文、繁体中文、英语、日语、韩语、法语、德语、西班牙语、葡萄牙语和俄语，其他语言回退到英语。可通过 `labels: DocViewerLabels.forLocale(const Locale("ja"))` 指定语言，或传入自定义 `DocViewerLabels`。使用 `errorBuilder` 时由宿主显示错误提示。
 
-错误码包括 `missingAdapter`、`invalidPath`、`unreadable`、`empty`、`tooLarge`、`unsupported`、`assets`、`engine`、`transfer`、`timeout`、`render`。[加密样本](example/samples) 中 PDF、DOCX、XLSX、PPTX 密码均为 `demo123`。旧版 Office 的加密支持取决于底层解析器。
+[加密示例文件](example/samples)中的 PDF、DOCX、XLSX、PPTX 密码均为 `demo123`。打开 `protected.pdf` 后先输错一次，即可验证 `passwordRequired` 事件中的 `retry: true`。旧版 Office 的加密支持取决于底层解析器。
+
+## 常见问题
+
+收到 `error` 事件后，先查看 `event.data['code']`。
+
+| 现象或错误码 | 排查方式 |
+| --- | --- |
+| `missingAdapter` | 在创建组件前注册默认适配器，或直接传入 `webViewAdapter` |
+| `invalidPath`、`unreadable`、`empty` | 等文件写入完成后传入本地绝对路径。URI 内容或 Flutter 资源要先保存到本地文件 |
+| `unsupported` | 缓存文件缺少可识别的后缀时，传入原始 `fileName` 或指定 `type` |
+| `tooLarge`、`timeout` | 对照 `DocViewer.defaultMaxBytes` 检查文件大小，在目标设备测量首屏耗时后再决定是否调高限制 |
+| `assets`、`engine`、`transfer` | 修改依赖后重新构建应用。自定义适配器需检查桥接层能否返回原生布尔值和字节数 |
+| `render` | 确认文件内容与扩展名一致，再用同一适配器打开相同格式的内置样本进行对照 |
+| 覆盖文件后仍显示旧内容 | 让组件的 `key` 随版本变化，例如 `ValueKey((path, revision))` |
 
 ## 开发与测试
 
-从仓库根目录执行。修改前端时另用 Node.js 24 重建资源并运行浏览器测试。首次安装需访问 npm 和 SheetJS 分发站。
+请先克隆仓库。示例应用需要 Dart 3.13.3 或更高版本。每组命令均从仓库根目录执行。修改前端时另用 Node.js 24 重建资源并运行浏览器测试。首次安装需访问 npm 和 SheetJS 分发站。
 
 ```sh
 flutter pub get

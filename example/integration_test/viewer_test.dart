@@ -46,8 +46,8 @@ void testAdapter(DocWebViewAdapter adapter) {
 
     await waitForSize(14);
     await tester.tap(find.byTooltip('放大字号'));
-    await waitForSize(16);
-    await tester.tap(find.text('16 px · 重置'));
+    await waitForSize(17);
+    await tester.tap(find.text('17 px · 重置'));
     await waitForSize(14);
     expect(find.byTooltip('下一页'), findsOneWidget);
   });
